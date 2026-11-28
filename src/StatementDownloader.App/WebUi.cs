@@ -8,7 +8,7 @@ namespace StatementDownloader.App;
 public sealed class RunTracker
 {
     public ConcurrentDictionary<string, (string Kind, DateTimeOffset Started)> Running { get; } = new(StringComparer.OrdinalIgnoreCase);
-    public ConcurrentDictionary<string, RunReport> LastReports { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public ConcurrentDictionary<string, (Guid Id, RunReport Report)> LastReports { get; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Hourly heartbeat inside <c>serve</c>.</summary>
@@ -133,7 +133,17 @@ public static class WebUi
             return Results.Ok(new
             {
                 accounts = s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt)
-                    .Select(a => new { a.Id, name = a.DisplayName, running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null, lastRun = runs.LastReports.TryGetValue(a.Id, out var rep) ? rep.Summary : null }),
+                    .Select(a =>
+                    {
+                        runs.LastReports.TryGetValue(a.Id, out var last);
+                        return new
+                        {
+                            a.Id, name = a.DisplayName, kind = a.KindWord,
+                            running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null,
+                            lastRun = last.Report?.Summary,
+                            lastRunId = last.Report is null ? (Guid?)null : last.Id,
+                        };
+                    }),
                 orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o => new
                 {
                     o.Id, o.AccountId, account = names.GetValueOrDefault(o.AccountId, o.AccountId), o.OrderNumber, date = o.OrderDate,
@@ -335,13 +345,14 @@ public static class WebUi
             return Results.Conflict(new { message = "Another account on the same sign-in is running; try again when it's done." });
         if (!runs.Running.TryAdd(account.Id, (interactive ? "assist" : "check", DateTimeOffset.UtcNow)))
             return Results.Conflict(new { message = "Already running." });
+        var runId = Guid.NewGuid();
         _ = Task.Run(async () =>
         {
-            try { runs.LastReports[account.Id] = await s.Ticks.RunNowAsync(account, interactive); }
-            catch (Exception ex) { runs.LastReports[account.Id] = new RunReport(account.Id, AuthStatus.Unknown, 0, 0, "Failed: " + ex.Message); }
+            try { runs.LastReports[account.Id] = (runId, await s.Ticks.RunNowAsync(account, interactive)); }
+            catch (Exception ex) { runs.LastReports[account.Id] = (runId, new RunReport(account.Id, AuthStatus.Unknown, 0, 0, "Failed: " + ex.Message)); }
             finally { runs.Running.TryRemove(account.Id, out _); }
         });
-        return Results.Accepted(value: new { started = true });
+        return Results.Accepted(value: new { started = true, runId });
     }
 
     private static IResult StartFill(AppServices s, RunTracker runs, string id, int? year)
@@ -351,6 +362,7 @@ public static class WebUi
             return Results.Conflict(new { message = "Another account on the same sign-in is running; try again when it's done." });
         if (!runs.Running.TryAdd(account.Id, ("fill", DateTimeOffset.UtcNow)))
             return Results.Conflict(new { message = "Already running." });
+        var runId = Guid.NewGuid();
         _ = Task.Run(async () =>
         {
             try
@@ -360,12 +372,12 @@ public static class WebUi
                 var interactive = s.Sites.GetValueOrDefault(account.Site)?.NeedsPerson == true || auth.Status == AuthStatus.NeedsAssist;
                 if (interactive) runs.Running[account.Id] = ("fill-assist", DateTimeOffset.UtcNow);
                 var outcome = await s.Ticks.FillGapsAsync(account, year, interactive);
-                runs.LastReports[account.Id] = new RunReport(account.Id, auth.Status, outcome.Found, 0, outcome.Message);
+                runs.LastReports[account.Id] = (runId, new RunReport(account.Id, auth.Status, outcome.Found, 0, outcome.Message));
             }
-            catch (Exception ex) { runs.LastReports[account.Id] = new RunReport(account.Id, AuthStatus.Unknown, 0, 0, "Failed: " + ex.Message); }
+            catch (Exception ex) { runs.LastReports[account.Id] = (runId, new RunReport(account.Id, AuthStatus.Unknown, 0, 0, "Failed: " + ex.Message)); }
             finally { runs.Running.TryRemove(account.Id, out _); }
         });
-        return Results.Accepted(value: new { started = true });
+        return Results.Accepted(value: new { started = true, runId });
     }
 
     /// <summary>
@@ -421,6 +433,7 @@ public static class WebUi
         var myOrders = (orders ?? []).Where(o => o.AccountId == a.Id).ToList();
         var weekAgo = DateTimeOffset.UtcNow.AddDays(-7);
         var lastOrder = myOrders.MaxBy(o => (o.OrderDate, o.FirstSeenUtc));
+        runs.LastReports.TryGetValue(a.Id, out var last);
         return new
         {
             pendingReview = mine.Count(d => d.Review == ReviewState.Pending),
@@ -448,7 +461,8 @@ public static class WebUi
             // Other accounts signed in with the same login (same site and credential).
             sharesSignInWith = Logins.Siblings(config, a).Select(x => x.DisplayName),
             running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null,
-            lastRun = runs.LastReports.TryGetValue(a.Id, out var rep) ? rep.Summary : null,
+            lastRun = last.Report?.Summary,
+            lastRunId = last.Report is null ? (Guid?)null : last.Id,
         };
     }
 

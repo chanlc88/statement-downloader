@@ -774,6 +774,7 @@ function setRcpt(k, v) { rcpt[k] = v; render(); }
 
 async function renderReceipts() {
   const d = await api("/receipts");
+  noteAccounts(d.accounts);
   const params = new URLSearchParams(location.search);
   // A link from an account (?account=&year=) sets the filters once.
   if (params.toString() && rcpt.fromUrl !== params.toString()) {
@@ -1473,37 +1474,35 @@ function renderUnlessMenuOpen() {
 }
 
 /**
- * Checks, sign-ins and gap fills started here, by account: the request only starts one, so it's finished
- * when the account's status shows it running and then not (or a new last run). Then a toast says how it went.
+ * Match completion to the accepted run, even when it finishes before the request returns or
+ * produces the same summary as the previous run.
  */
 const started = new Map();
 const seen = new Map();   // account id → the account as last shown
 function noteAccounts(list) {
   for (const a of list) {
     const s = started.get(a.id);
-    if (s && a.running) s.running = true;
-    else if (s && (s.running || a.lastRun !== s.lastRun)) {
+    if (s && a.lastRunId === s.id) {
       started.delete(a.id);
-      const [tone] = statusLine(a);
+      const tone = a.lastRun?.startsWith("Failed:") ? "bad" : a.auth ? statusLine(a)[0] : "ok";
       toast(`${a.name}: ${a.lastRun || "done."}`, tone === "bad" ? "bad" : tone === "warn" ? "warn" : "ok");
     } else if (s && Date.now() - s.at > 30 * 60000) started.delete(a.id);
     seen.set(a.id, a);
   }
 }
 async function startRun(id, path, kind, btn) {
-  const ok = await working(btn, "Starting…", async () => {
-    await post(`/accounts/${encodeURIComponent(id)}/${path}`);
-    await new Promise(r => setTimeout(r, 400));
-    return true;
-  });
-  if (ok) {
+  const url = shownUrl;
+  const result = await working(btn, "Starting…", () => post(`/accounts/${encodeURIComponent(id)}/${path}`));
+  if (result?.runId) {
     const a = seen.get(id), name = a?.name || id, docs = `${a?.kind || "document"}s`;
-    started.set(id, { at: Date.now(), lastRun: a?.lastRun, running: false });
+    started.set(id, { at: Date.now(), id: result.runId });
     toast(kind === "assist" ? `Signing in to ${name}: finish in the browser window that opens. You'll see here when it's done.`
       : kind === "fill" ? `Looking for missing ${docs} for ${name}. You'll see here when it's done.`
       : `Checking ${name} for new ${docs}. You'll see here when it's done.`, "busy");
+    // A refresh can observe completion while the start request is still in flight.
+    if (a) noteAccounts([a]);
   }
-  render();
+  if (shownUrl === url) render();
 }
 const run = (id, kind, btn) => startRun(id, kind, kind, btn);
 async function review(id, decision, btn) {
