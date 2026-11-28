@@ -13,7 +13,8 @@ public sealed class RecipeParser(ParseRecipe recipe) : IDocumentParser
         if (recipe.Require.Any(p => !Regex.IsMatch(text, p, Options))) return null;
         if (ParseDate(First(text, recipe.Date)) is not { } date) return null;
 
-        var account = First(text, recipe.AccountNumber);
+        // Some PDFs space out the digits ("ending in 123 4"); the number itself has no spaces.
+        var account = First(text, recipe.AccountNumber) is { } a ? Regex.Replace(a, @"\s+", "") : null;
         var statement = First(text, recipe.StatementNumber);
         // A pattern that picked up the account number by mistake is worse than no statement number.
         if (statement is not null && statement == account) statement = null;

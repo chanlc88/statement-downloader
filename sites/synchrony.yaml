@@ -1,0 +1,73 @@
+# Synchrony credit cards (synchrony.com) — Lowe's, Amazon Store Card, PayPal and the other
+# store cards Synchrony issues, all in one Account Manager since the brand sites were merged.
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: synchrony
+name: Synchrony (store credit cards)
+kind: statement
+region: US
+website: https://www.synchrony.com
+verified: 2026-11-28
+notes: >
+  One Synchrony login covers every Synchrony card. Each card's tile on the Account Manager has a
+  Statements button, which opens a table of the last six statements ("May 13, 2026", balance, "Statement"); each Statement button opens the
+  PDF in a new window. Older ones must be requested from the site. Synchrony only issues a statement
+  for a month with activity or a balance. Set siteOptions.account to the card's last four digits;
+  the page must show that card, and a PDF for another card is never filed under it.
+
+options:
+  account: The card's last four digits, e.g. "1234".
+
+signIn:
+  url: https://www.synchrony.com/accounts/
+  username: '#username'
+  password: '#password'
+  submit: "button[type=submit]:has-text('Sign In')"
+  signedIn: "button[aria-label='Open Profile Menu'], a[href='/accounts/statements']"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    # Statements opens from the card's own button on the Account Manager; going to its address
+    # directly leaves the page waiting. The card tile shows "Account ending in 1234".
+    - waitFor: "[data-testid=desktop-card-container]:has-text('ending in {account}') button[id^=statements-button-]"
+      timeout: 60s
+    - click: "[data-testid=desktop-card-container]:has-text('ending in {account}') button[id^=statements-button-]"
+    - waitFor: "tbody tr button[data-cy=statementButton]"
+      timeout: 60s
+    - waitFor: "button:has-text('ending in {account}')"
+      timeout: 15s
+  list:
+    rows: "tbody tr:has(button[data-cy=statementButton])"
+    date: { column: 1, pattern: '([A-Z][a-z]{2,8}\.? \d{1,2}, \d{4})' }
+    amount: { column: 2 }
+    link: { selector: 'button[data-cy=statementButton]' }
+  download: popup
+  quietMonths: true
+
+parse:
+  require: 'SYNCHRONY BANK'
+  # "New Balance as of 12/12/2026 $31.00" / "Billing Cycle from 11/13/2026 to 12/12/2026"
+  date:
+    - 'New Balance as of (\d{2}/\d{2}/\d{4})'
+    - 'Billing Cycle from \d{2}/\d{2}/\d{4} to (\d{2}/\d{2}/\d{4})'
+  dateFormats: ['MM/dd/yyyy']
+  # The last four digits are printed with a space in them: "Account Number ending in 123 4".
+  accountNumber: 'Account Number ending in (\d[\d ]{2,6}\d)'
+  accountOption: account
+  amount: 'New Balance as of \d{2}/\d{2}/\d{4} (-?\$[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        Payment Information New Balance: $31.00 Total Minimum Payment Due: $30.00 Payment Due Date:
+        01/05/2027 A N OTHER Account Number ending in 123 4 PAGE 1 of 3 Account Summary Previous
+        Balance as of 11/13/2026 $0.00 Purchases/Debits + 31.00 New Balance as of 12/12/2026 $31.00
+        30 Day Billing Cycle from 11/13/2026 to 12/12/2026 Make Payment to: LOWE'S/SYNCHRONY BANK
+      expect: { date: 2026-12-12, amount: 31.00, accountNumber: '1234' }
+    - text: 'U.S. Bank Closing Date: 11/03/2027 New Balance = $31.00'
+      expect: null
+  rows:
+    - cells: ['May 13, 2027', '$31.00', 'Statement']
+      expect: { date: 2027-05-13, amount: 31.00, url: '' }
