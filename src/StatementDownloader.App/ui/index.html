@@ -6,35 +6,43 @@
 <title>Statement Downloader</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #667085; --line: #e3e6ec;
-    --accent: #2f5bd3; --ok: #1f8a4c; --warn: #b26a00; --bad: #c0362c; --chip: #eef1f6;
+    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #5b6475; --line: #e3e6ec;
+    --accent: #2f5bd3; --ok: #1a7a43; --warn: #9a5b00; --bad: #c0362c; --chip: #eef1f6;
+    /* Type scale, by role. Relative units, so the browser's text size and zoom apply. */
+    --fs-title: 1.25rem;    /* page and drawer titles, 600 */
+    --fs-section: 1rem;     /* section titles, 600 */
+    --fs-body: 0.9375rem;   /* body text, form values, buttons, table cells */
+    --fs-label: 0.875rem;   /* form labels, 600 */
+    --fs-small: 0.8125rem;  /* supporting text: hints, status lines, timestamps */
+    --fs-micro: 0.75rem;    /* tags and badges */
+    --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #14171c; --panel: #1c2027; --text: #e7eaf0; --muted: #9aa3b2; --line: #2c323c;
             --accent: #7c9cff; --ok: #4cc283; --warn: #f0b04a; --bad: #ff7a6e; --chip: #262b34; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  body { margin: 0; font: var(--fs-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
   header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
-  header h1 { font-size: 17px; margin: 0; }
+  header h1 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
   nav a { color: var(--muted); text-decoration: none; margin-right: 18px; font-weight: 500; }
   nav a.active { color: var(--text); }
-  .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: 12px; text-align: center; margin-left: 4px; }
+  .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: var(--fs-micro); text-align: center; margin-left: 4px; }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
   .muted { color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
-  .card h2 { font-size: 16px; margin: 0 0 2px; }
+  .card h2 { font-size: var(--fs-section); font-weight: 600; margin: 0 0 2px; }
   .card h2 a { color: inherit; text-decoration: none; }
-  .signin-mode { margin: -16px -18px 12px; padding: 6px 18px; border-radius: 10px 10px 0 0; font-size: 13px; font-weight: 600; border-bottom: 1px solid var(--line); }
+  .signin-mode { margin: -16px -18px 12px; padding: 6px 18px; border-radius: 10px 10px 0 0; font-size: var(--fs-small); font-weight: 600; border-bottom: 1px solid var(--line); }
   .signin-mode.own { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); color: var(--ok); }
   .signin-mode.remembered { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); }
   .signin-mode.every-time { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); color: var(--warn); }
-  .signin-mode span { display: block; font-weight: 400; color: var(--muted); font-size: 12.5px; }
+  .signin-mode span { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-small); }
   .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
   .row:first-of-type { border-top: 0; }
   .row span:first-child { color: var(--muted); }
-  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12.5px; font-weight: 600; background: var(--chip); }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: var(--fs-small); font-weight: 600; background: var(--chip); }
   .s-healthy { color: var(--ok); } .s-expiring-soon { color: var(--warn); } .s-needs-assist, .s-broken { color: var(--bad); } .s-assisting { color: var(--accent); }
   .issue { border-left: 4px solid var(--bad); background: var(--chip); padding: 8px 12px; border-radius: 6px; margin: 10px 0 0; }
   .issue.heads-up { border-color: var(--warn); } .issue.info { border-color: var(--accent); }
@@ -44,25 +52,26 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button:disabled { opacity: .55; cursor: default; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-  th, td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 14px; vertical-align: top; }
+  th, td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 600; border-top: 0; }
-  h3 { margin: 28px 0 10px; font-size: 15px; }
+  h3 { margin: 28px 0 10px; font-size: var(--fs-section); font-weight: 600; }
   .callout { background: var(--panel); border: 2px solid var(--accent); border-radius: 10px; padding: 16px 18px; margin-bottom: 18px; }
   .empty { padding: 28px; text-align: center; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: 10px; }
-  code { font-size: 13px; }
-  label { display: block; font-weight: 600; font-size: 13.5px; margin: 12px 0 4px; }
-  input[type=text] { width: 100%; font: 14px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); }
+  code { font-family: var(--mono); font-size: var(--fs-small); }
+  label { display: block; font-weight: 600; font-size: var(--fs-label); margin: 12px 0 4px; }
+  input[type=text] { width: 100%; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); }
+  input.mono { font-family: var(--mono); font-size: var(--fs-label); }
   input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
-  .hint { font-size: 13px; color: var(--muted); margin-top: 4px; }
-  .preview { font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
+  .hint { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
+  .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
   .preview.bad { color: var(--bad); font-family: inherit; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip { font-size: 12.5px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
+  .chip { font-size: var(--fs-small); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
   .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .tag { display: inline-block; font-size: 11.5px; padding: 0 7px; border-radius: 999px; background: var(--chip); color: var(--muted); margin-left: 4px; }
+  .tag { display: inline-block; font-size: var(--fs-micro); padding: 0 7px; border-radius: 999px; background: var(--chip); color: var(--muted); margin-left: 4px; }
   .group-head { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 10px; cursor: pointer; user-select: none; }
   .group-head:first-child { margin-top: 4px; }
-  .group-head h2 { font-size: 15px; margin: 0; }
+  .group-head h2 { font-size: var(--fs-section); font-weight: 600; margin: 0; }
   .group-head .caret { display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
   .group-head.collapsed .caret { transform: rotate(-90deg); }
   .group-head.collapsed + .list { display: none; }
@@ -72,7 +81,7 @@
   .dashbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 6px; }
   .dashbar input[type=search] { flex: 0 1 300px; min-width: 180px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); }
   .dashbar .chips { flex: 1; }
-  .list .lhead { padding: 7px 14px; background: var(--chip); font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--line); }
+  .list .lhead { padding: 7px 14px; background: var(--chip); font-size: var(--fs-small); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--line); }
   .list .lhead:first-child { border-top: 0; }
   .toolbar { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
   .toolbar input[type=search] { flex: 1; max-width: 420px; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); }
@@ -83,7 +92,7 @@
   .lrow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .lrow:first-child { border-top: 0; }
   .lrow .lmain { flex: 1; min-width: 0; }
-  .lrow .path { font: 12.5px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lrow .path { font: var(--fs-small) var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lrow.editing { display: block; background: var(--chip); }
   .lrow.editing .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   .lrow.saved { animation: flash 1.6s ease-out; }
@@ -92,16 +101,16 @@
   /* While editing, Save and Cancel stay on screen however long the form is. */
   .lrow.editing .rowbtns { position: sticky; bottom: 0; z-index: 2; margin: 12px -14px -10px; padding: 10px 14px; background: var(--chip); border-top: 1px solid var(--line); }
   .tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
-  .tokens button { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; padding: 1px 7px; border-radius: 6px; }
-  .tokens .muted { font-size: 12.5px; margin-right: 2px; }
+  .tokens button { font: var(--fs-micro) var(--mono); padding: 1px 7px; border-radius: 6px; }
+  .tokens .muted { font-size: var(--fs-small); margin-right: 2px; }
   select { font: inherit; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); }
-  #newAcct .site-notes { font-size: 13px; color: var(--muted); margin-top: 6px; }
+  #newAcct .site-notes { font-size: var(--fs-small); color: var(--muted); margin-top: 6px; }
   #newAcct .full { grid-column: 1 / -1; }
   .rowbtns button { white-space: nowrap; }
   label.check { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 12px 0 4px; cursor: pointer; }
   label.check input { width: auto; margin: 0; }
   .ngroups { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto; gap: 8px 14px; align-items: center; margin-top: 8px; }
-  .ngroups .h { font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+  .ngroups .h { font-size: var(--fs-small); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
   .ngroups label.check { margin: 0; font-weight: 400; }
   #notifyCard.off .ngroups { opacity: .55; }
   @media (max-width: 700px) { .ngroups { grid-template-columns: 1fr; } .ngroups .h { display: none; } }
@@ -112,60 +121,61 @@
   dialog.drawer::backdrop { background: rgba(0, 0, 0, .3); }
   @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
   .drawer .dhead { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
-  .drawer .dhead h2 { font-size: 16px; margin: 0; flex: 1; }
-  .drawer .dhead .x { border: 0; background: none; font-size: 22px; line-height: 1; padding: 2px 8px; color: var(--muted); }
+  .drawer .dhead h2 { font-size: var(--fs-title); font-weight: 600; margin: 0; flex: 1; }
+  .drawer .dhead .x { border: 0; background: none; font-size: 1.375rem; line-height: 1; padding: 2px 8px; color: var(--muted); }
   .drawer .dbody { flex: 1; overflow: auto; }
   .drawer .lrow.editing { background: var(--panel); padding: 14px 18px; min-height: 100%; display: flex; flex-direction: column; }
   .drawer .lrow.editing > b, .drawer .lrow.editing > .muted:first-of-type { display: none; }
   .drawer .lrow.editing .fields { grid-template-columns: 1fr; }
   .drawer .lrow.editing .preview { margin-bottom: auto; }
   .drawer .lrow.editing .rowbtns { margin: 12px -18px -14px; padding: 12px 18px; background: var(--panel); }
-  .drawer .more-link { display: block; font-size: 13px; margin-top: 10px; }
+  .drawer .more-link { display: block; font-size: var(--fs-small); margin-top: 10px; }
 
   /* Accounts overview: a summary, then one compact row per account. */
   .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; color: inherit; text-decoration: none; }
   a.tile:hover { border-color: var(--accent); }
-  .tile .n { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .tile .n { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
   .tile.bad .n { color: var(--bad); } .tile.warn .n { color: var(--warn); } .tile.ok .n { color: var(--ok); }
-  .tile .l { font-size: 13px; color: var(--muted); }
-  .tile .who { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .l { font-size: var(--fs-small); color: var(--muted); }
+  .tile .who { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .arow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1.6fr) auto; gap: 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
   .arow:first-child { border-top: 0; }
   .arow .c-name a { font-weight: 600; color: inherit; text-decoration: none; }
   .arow .c-name a:hover { text-decoration: underline; }
   .arow .c-status.warn { color: var(--warn); } .arow .c-status.bad { color: var(--bad); } .arow .c-status.busy { color: var(--accent); }
   .arow .c-act { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
-  .sub { font-size: 12.5px; color: var(--muted); }
+  .sub { font-size: var(--fs-small); color: var(--muted); }
+  .small { font-size: var(--fs-small); }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 8px; background: var(--ok); vertical-align: 1px; }
   .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); } .dot.busy { background: var(--accent); }
-  .new { font-size: 11.5px; font-weight: 700; color: var(--ok); margin-left: 4px; }
-  .mode { font-size: 11.5px; padding: 0 7px; border-radius: 999px; margin-left: 6px; background: var(--chip); color: var(--muted); }
+  .new { font-size: var(--fs-micro); font-weight: 700; color: var(--ok); margin-left: 4px; }
+  .mode { font-size: var(--fs-micro); padding: 0 7px; border-radius: 999px; margin-left: 6px; background: var(--chip); color: var(--muted); }
   .mode.every-time { color: var(--warn); } .mode.remembered { color: var(--accent); }
-  .linkbtn { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: 13px; }
+  .linkbtn { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: var(--fs-small); }
   a.button { display: inline-block; font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; }
   a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   details.more { position: relative; }
   details.more summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); line-height: 1.3; }
   details.more summary::-webkit-details-marker { display: none; }
   details.more .menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 3; min-width: 210px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); }
-  details.more .menu button, details.more .menu a { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 14px; }
+  details.more .menu button, details.more .menu a { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: var(--fs-body); }
   details.more .menu button:hover, details.more .menu a:hover { background: var(--chip); }
   details.more .menu .sub { display: block; }
   .attention { margin-bottom: 8px; }
   /* Issues and activity */
   .issue .what { margin-top: 2px; }
-  .issue .when { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-  details.tech { margin-top: 6px; font-size: 12.5px; }
+  .issue .when { font-size: var(--fs-small); color: var(--muted); margin-top: 2px; }
+  details.tech { margin-top: 6px; font-size: var(--fs-small); }
   details.tech summary { cursor: pointer; color: var(--muted); }
-  details.tech pre { white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0 0; font-size: 12px; }
+  details.tech pre { white-space: pre-wrap; word-break: break-word; max-height: 260px; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin: 6px 0 0; font-size: var(--fs-micro); }
   .act { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 10px; align-items: start; padding: 9px 14px; border-top: 1px solid var(--line); }
   .act:first-child { border-top: 0; }
   .act .dot { margin: 6px 0 0; }
-  .act .meta { font-size: 12.5px; color: var(--muted); text-align: right; white-space: nowrap; }
+  .act .meta { font-size: var(--fs-small); color: var(--muted); text-align: right; white-space: nowrap; }
   @media (max-width: 720px) { .act { grid-template-columns: auto minmax(0, 1fr); } .act .meta { grid-column: 2; text-align: left; white-space: normal; } }
   /* Account page */
-  .acct-head h2 { font-size: 19px; margin: 0 0 4px; }
+  .acct-head h2 { font-size: var(--fs-title); font-weight: 600; margin: 0 0 4px; }
   .acct-head .state { font-weight: 600; }
   .acct-head .state.warn { color: var(--warn); } .acct-head .state.bad { color: var(--bad); } .acct-head .state.busy { color: var(--accent); }
   .acct-head p { margin: 8px 0 0; }
@@ -206,6 +216,17 @@
   }
 
   @media (max-width: 600px) { header { flex-wrap: wrap; gap: 8px; } .grid { grid-template-columns: 1fr; } th:nth-child(n+4), td:nth-child(n+4) { display: none; } }
+
+  /* Short outcomes (saved, started, finished, failed), announced to screen readers. */
+  .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 10; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+  .toasts > div { display: flex; flex-direction: column; gap: 8px; }
+  .toasts > div + div:not(:empty) { margin-top: 8px; }
+  .toast { pointer-events: auto; display: flex; gap: 8px; align-items: flex-start; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-left: 4px solid var(--ok); border-radius: 8px; padding: 10px 6px 10px 12px; box-shadow: 0 6px 20px rgba(0, 0, 0, .15); animation: toast-in .18s ease-out; }
+  .toast.bad { border-left-color: var(--bad); } .toast.warn { border-left-color: var(--warn); } .toast.busy { border-left-color: var(--accent); }
+  .toast .t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .toast .x { border: 0; background: none; padding: 0 6px; color: var(--muted); font-size: 1.125rem; line-height: 1.2; }
+  @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .toast, dialog.drawer[open], .lrow.saved { animation: none; } }
 </style>
 </head>
 <body>
@@ -218,10 +239,11 @@
     <a href="/issues" data-nav>Issues <span id="issueBadge"></span></a>
     <a href="/settings" data-nav>Settings</a>
   </nav>
-  <span class="muted" id="machine" style="margin-left:auto;font-size:13px"></span>
+  <span class="muted small" id="machine" style="margin-left:auto"></span>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
 <dialog class="drawer" id="drawer" aria-labelledby="drawerTitle"></dialog>
+<div class="toasts" id="toasts"><div id="toastPolite" role="status" aria-live="polite"></div><div id="toastUrgent" role="alert"></div></div>
 <script>
 const KEY = "__UI_KEY__";
 const $ = s => document.querySelector(s);
@@ -238,19 +260,67 @@ async function api(path, opts = {}) {
 async function post(path) { return api(path, { method: "POST" }); }
 function errorText(e) { try { const j = JSON.parse(e.message); return j.error || j.message || e.message; } catch { return e.message; } }
 
+const toastBox = document.getElementById("toasts");
+/**
+ * A short outcome in the corner, announced to screen readers: ok and busy ones go after a few seconds
+ * (not while the pointer or focus is on them); failures ("bad") stay until dismissed.
+ */
+function toast(text, tone = "ok") {
+  // A modal drawer hides everything outside it, so the toasts go inside it while it's open.
+  const host = drawer.open ? drawer : document.body;
+  if (toastBox.parentElement !== host) host.append(toastBox);
+  const t = document.createElement("div");
+  t.className = `toast ${tone}`;
+  t.innerHTML = `<div class="t">${esc(text).replace(/\n/g, "<br>")}</div><button class="x" aria-label="Dismiss">×</button>`;
+  t.querySelector(".x").onclick = () => t.remove();
+  toastBox.querySelector(tone === "bad" ? "#toastUrgent" : "#toastPolite").append(t);
+  const all = toastBox.querySelectorAll(".toast");
+  if (all.length > 4) all[0].remove();
+  if (tone === "bad") return;
+  let timer;
+  const start = () => { clearTimeout(timer); timer = setTimeout(() => t.remove(), 6000); };
+  const stop = () => clearTimeout(timer);
+  t.addEventListener("mouseenter", stop); t.addEventListener("focusin", stop);
+  t.addEventListener("mouseleave", start); t.addEventListener("focusout", start);
+  start();
+}
+
+/** Operations under way, by data-op (what it does and to what, e.g. run:chase-card), and the label their controls show. */
+const pending = new Map();
+const marked = new WeakMap();   // a control showing another one's operation → its own content
+/** Every control for an operation under way shows it, including ones drawn after it started or reached another way. */
+function markPending() {
+  for (const [key, label] of pending)
+    for (const b of document.querySelectorAll(`[data-op="${CSS.escape(key)}"]`)) {
+      if (b.disabled) continue;
+      marked.set(b, b.innerHTML);
+      b.disabled = true; b.textContent = label; b.setAttribute("aria-busy", "true");
+    }
+}
+
 /**
  * Runs a button's server call once at a time: the button and its neighbours are disabled and the
- * button says what's happening until it's done; a failure is shown instead of being lost.
+ * button says what's happening until it's done; a failure is shown instead of being lost. With a
+ * data-op on the button, the operation runs once however many times or from whichever control it's started.
  */
 async function working(btn, label, work) {
-  if (btn?.disabled) return;
+  const key = btn?.dataset.op;
+  if (btn?.disabled || (key && pending.has(key))) return;
   const group = btn ? [...btn.parentElement.querySelectorAll("button")] : [];
-  const text = btn?.textContent;
+  const html = btn?.innerHTML;
   group.forEach(b => b.disabled = true);
-  if (btn) btn.textContent = label;
+  if (btn) { btn.textContent = label; btn.setAttribute("aria-busy", "true"); }
+  if (key) { pending.set(key, label); markPending(); }
   try { return await work(); }
-  catch (e) { alert(errorText(e)); }
-  finally { if (btn?.isConnected) { group.forEach(b => b.disabled = false); btn.textContent = text; } }
+  catch (e) { toast(errorText(e), "bad"); }
+  finally {
+    if (key) {
+      pending.delete(key);
+      for (const b of document.querySelectorAll(`[data-op="${CSS.escape(key)}"]`))
+        if (marked.has(b)) { b.innerHTML = marked.get(b); marked.delete(b); b.disabled = false; b.removeAttribute("aria-busy"); }
+    }
+    if (btn?.isConnected) { group.forEach(b => b.disabled = false); btn.innerHTML = html; btn.removeAttribute("aria-busy"); }
+  }
 }
 
 const NO_GROUP = "Other";
@@ -288,11 +358,11 @@ const levelTone = { "action-needed": "bad", "heads-up": "warn", info: "ok" };
 function issueFixes(i, onAccountPage) {
   const kind = i.key.split(":")[0], doc = i.key.split(":")[1], acct = i.accountId;
   let b = "";
-  if (acct && (kind === "auth" || kind === "expiring")) b += `<button class="primary" onclick="run('${esc(acct)}','assist',this)">Sign in</button>`;
-  else if (acct && ["documents", "run", "overdue", "stale"].includes(kind)) b += `<button class="primary" onclick="run('${esc(acct)}','check',this)">Check now</button>`;
+  if (acct && (kind === "auth" || kind === "expiring")) b += `<button class="primary" data-op="run:${esc(acct)}" onclick="run('${esc(acct)}','assist',this)">Sign in</button>`;
+  else if (acct && ["documents", "run", "overdue", "stale"].includes(kind)) b += `<button class="primary" data-op="run:${esc(acct)}" onclick="run('${esc(acct)}','check',this)">Check now</button>`;
   if (kind === "clash" || kind === "action") b += `<button onclick="openDoc('${esc(doc)}')">Open PDF</button><button onclick="showDoc('${esc(doc)}',this)">Show in folder</button>`;
   if (acct && !onAccountPage) b += `<a class="button" href="/accounts/${esc(acct)}" data-nav>Account</a>`;
-  return b + `<button onclick="dismiss('${esc(i.key)}',this)">Dismiss</button>`;
+  return b + `<button data-op="dismiss:${esc(i.key)}" onclick="dismiss('${esc(i.key)}',this)">Dismiss</button>`;
 }
 
 function issueHtml(i, onAccountPage) {
@@ -315,7 +385,13 @@ function ago(v) {
   return `${Math.round(m / 60 / 24)} d ago`;
 }
 const needsYou = a => ["needs-assist", "broken"].includes(a.auth.status) || a.issues.some(i => i.level === "action-needed");
-const openDoc = id => window.open(`/api/documents/${encodeURIComponent(id)}/file?key=${encodeURIComponent(KEY)}`, "_blank");
+const docTabs = new Map();
+/** Opens a document's PDF: in the tab it's already open in, if it is. */
+function openDoc(id) {
+  const tab = docTabs.get(id);
+  if (tab && !tab.closed) return tab.focus();
+  docTabs.set(id, window.open(`/api/documents/${encodeURIComponent(id)}/file?key=${encodeURIComponent(KEY)}`, `sd-doc-${id}`));
+}
 const showDoc = (id, btn) => working(btn, "Opening…", () => post(`/documents/${encodeURIComponent(id)}/show`));
 
 /** What's going on with the account, in plain words: [tone, text]. Tone: ok, warn, bad or busy. */
@@ -342,9 +418,9 @@ function statusLine(a) {
 /** The one button the account needs now: sign in, review, or check. */
 function mainAction(a) {
   if (a.running || a.auth.status === "assisting") return `<button disabled>${a.running === "check" ? "Checking…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading orders…" : "Filling gaps…") : "Signing in…"}</button>`;
-  if (["needs-assist", "unknown", "expiring-soon", "broken"].includes(a.auth.status)) return `<button class="primary" onclick="run('${a.id}','assist',this)">Sign in</button>`;
+  if (["needs-assist", "unknown", "expiring-soon", "broken"].includes(a.auth.status)) return `<button class="primary" data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in</button>`;
   if (a.pendingReview) return `<a class="button primary" href="/review" data-nav>Review</a>`;
-  return `<button onclick="run('${a.id}','check',this)">Check now</button>`;
+  return `<button data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`;
 }
 
 /** Everything else, in a menu. */
@@ -354,8 +430,8 @@ function moreMenu(a) {
   const shared = (a.sharesSignInWith || []).length ? ` Also checks ${esc(a.sharesSignInWith.join(", "))}.` : "";
   const d = a.lastDocument;
   return `<details class="more"><summary title="More" aria-label="More actions for ${esc(a.name)}">⋯</summary><div class="menu">
-    ${signInMain ? `<button ${busy} onclick="run('${a.id}','check',this)">Check now</button>`
-      : `<button ${busy} onclick="run('${a.id}','assist',this)">Sign in now<span class="sub">Opens a browser window, signs in, then checks for new ${esc(a.kind)}s.${shared}</span></button>`}
+    ${signInMain ? `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`
+      : `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in now<span class="sub">Opens a browser window, signs in, then checks for new ${esc(a.kind)}s.${shared}</span></button>`}
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
     ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
     ${a.kind === "receipt" ? `<a href="/receipts?account=${encodeURIComponent(a.id)}" data-nav>Orders</a>` : ""}
@@ -413,6 +489,7 @@ let collapsed = store.get("collapsed", []);
 
 async function renderDashboard() {
   const s = await api("/status");
+  noteAccounts(s.accounts);
   $("#machine").textContent = s.machine;
   if (!s.accounts.length) return `<div class="empty">No accounts configured yet. Add them on the Settings page or in your config file.</div>`;
   const allTags = [...new Set(s.accounts.flatMap(a => a.tags || []))].sort();
@@ -420,9 +497,9 @@ async function renderDashboard() {
   const shown = dashTags.length ? s.accounts.filter(a => (a.tags || []).some(t => dashTags.includes(t))) : s.accounts;
   const chips = `<div class="dashbar">
       <input type="search" id="dashSearch" placeholder="Search accounts" value="${esc(dashQuery)}" aria-label="Search accounts by name, group, tag, site or folder" title="Name, group, tag, site or folder. Press / to jump here." autocomplete="off">
-      ${allTags.length ? `<div class="chips"><span class="muted" style="font-size:13px">Show:</span>
+      ${allTags.length ? `<div class="chips"><span class="muted small">Show:</span>
       ${allTags.map(t => `<button class="chip ${dashTags.includes(t) ? "on" : ""}" onclick="toggleDashTag('${esc(t)}')">${esc(t)}</button>`).join("")}
-      ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" style="font-size:13px">clear</a>` : ""}</div>` : ""}</div>
+      ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" class="small">clear</a>` : ""}</div>` : ""}</div>
     <div class="empty" id="noMatch" hidden>No accounts match your search.</div>`;
   const top = summaryHtml(s.accounts);
   if (!shown.length) return top + chips + `<div class="empty">No accounts have the selected tags.</div>`;
@@ -512,8 +589,8 @@ function accountHead(a) {
     ${a.signIn ? `<p class="sub"><b>${esc(a.signIn.title)}.</b> ${esc(a.signIn.detail)}${shared}</p>` : ""}
     ${a.issues.map(i => issueHtml(i, true)).join("")}
     <div class="actions">
-      <button class="${signInFirst ? "primary" : ""}" ${busy} onclick="run('${a.id}','assist',this)" title="Opens a browser window, signs in, then checks for new ${esc(a.kind)}s">Sign in now</button>
-      <button class="${signInFirst ? "" : "primary"}" ${busy} onclick="run('${a.id}','check',this)">Check now</button>
+      <button class="${signInFirst ? "primary" : ""}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)" title="Opens a browser window, signs in, then checks for new ${esc(a.kind)}s">Sign in now</button>
+      <button class="${signInFirst ? "" : "primary"}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>
       ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
       ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
       <button onclick="editInDrawer('${a.id}')">Edit account</button>
@@ -575,10 +652,10 @@ function documentsHtml(a, documents, gaps) {
     let extra;
     if (quiet) {
       extra = q ? ` <span class="muted">· ${q.none} ${months}${q.none === 1 ? "" : "s"} with none${q.toCheck ? ` (${q.toCheck} not checked yet)` : ""}</span>` : "";
-      if (q && q.toCheck) extra += `<button class="linkbtn" ${busy} onclick="event.preventDefault();fill('${a.id}',${y},this)">Check this year</button>`;
+      if (q && q.toCheck) extra += `<button class="linkbtn" ${busy} data-op="run:${a.id}" onclick="event.preventDefault();fill('${a.id}',${y},this)">Check this year</button>`;
     } else {
       const missing = item.gaps.filter(wanted).length;
-      extra = missing ? ` <span class="missing">· ${missing} missing</span><button class="linkbtn" ${busy} onclick="event.preventDefault();fill('${a.id}',${y},this)">Fill this year</button>` : "";
+      extra = missing ? ` <span class="missing">· ${missing} missing</span><button class="linkbtn" ${busy} data-op="run:${a.id}" onclick="event.preventDefault();fill('${a.id}',${y},this)">Fill this year</button>` : "";
     }
     const body = item.docs.length || item.gaps.length ? table(item) : `<p class="sub">No ${esc(a.kind)}s this year.</p>`;
     return `<details class="year" ${i === 0 ? "open" : ""}><summary>${y} <span class="muted">· ${n} ${esc(a.kind)}${n === 1 ? "" : "s"}</span>${extra}</summary>${body}</details>`;
@@ -596,7 +673,7 @@ function gapsBar(a, gaps, busy) {
   const span = ys.length ? (ys[ys.length - 1] === ys[0] ? ` in ${ys[0]}` : ` between ${ys[ys.length - 1]} and ${ys[0]}`) : "";
   const what = counted.length
     ? `<span class="what s-expiring-soon">${counted.length} ${kind}${counted.length === 1 ? "" : "s"} missing${span}.</span>
-       <button class="primary" ${busy} onclick="fill('${a.id}',null,this)">Fill all gaps</button>`
+       <button class="primary" ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',null,this)">Fill all gaps</button>`
     : `<span class="what s-healthy">No missing ${kind}s.</span>`;
   // Lots of months without one: ask whether the site only issues them when there's activity.
   const per = gaps.monthly ? "month" : "period", pers = gaps.monthly ? "months" : "periods";
@@ -632,7 +709,7 @@ function quietBar(a, gaps, busy) {
   if (older) parts.push(`${older} older than the site's records`);
   if (gaps.toCheck) parts.push(`${gaps.toCheck} not checked yet`);
   const what = `<span class="what s-healthy">${slots.length} ${slots.length === 1 ? per : pers} without a ${kind}${parts.length ? ` · ${parts.join(" · ")}` : ""}</span>
-     ${gaps.toCheck ? `<button class="primary" ${busy} onclick="fill('${a.id}',null,this)" title="Reads the site's list: downloads any ${kind} you don't have, and confirms the ${pers} it has none for">Check for missed ${kind}s</button>` : ""}`;
+     ${gaps.toCheck ? `<button class="primary" ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',null,this)" title="Reads the site's list: downloads any ${kind} you don't have, and confirms the ${pers} it has none for">Check for missed ${kind}s</button>` : ""}`;
   const who = gaps.quietBy === "site" ? "This site only issues" : "You said this account only has";
   const why = `<div class="sub" style="flex-basis:100%">${who} a ${kind} when there's been activity, so ${pers} without one aren't missing or late.
       <button class="linkbtn" onclick="setQuiet('${a.id}','${gaps.quietBySite ? "off" : "site"}',this)">It has one every ${per}</button></div>`;
@@ -655,6 +732,7 @@ function signInsHtml(signIns) {
 async function renderAccount(id, assist) {
   const d = await api("/accounts/" + encodeURIComponent(id));
   const a = d.account;
+  noteAccounts([a]);
   const callout = assist && a.auth.status !== "healthy" ? `<div class="callout"><b>Sign in to ${esc(a.name)}</b>
     <p>Choosing <b>Sign in now</b> opens a browser window on this computer with your username and password filled in.
     Finish whatever the site asks (verification code, CAPTCHA) and tick “remember me” if it's offered. Any waiting ${esc(a.kind)}s are downloaded right after.</p></div>` : "";
@@ -792,7 +870,7 @@ async function renderReview() {
   const waiting = items.length ? `<table><tr><th>Account</th><th>Date</th><th>Amount</th><th>Statement #</th><th>Will run</th><th></th></tr>
     ${items.map(x => `<tr><td>${esc(x.account)}</td><td>${day(x.date)}</td><td>${money(x.amount)}</td><td>${esc(x.statementNumber || "–")}</td>
       <td>${esc((x.actions || []).join(", "))}</td>
-      <td style="white-space:nowrap"><button onclick="openDoc('${x.id}')">Open PDF</button> <button class="primary" onclick="review('${x.id}','approve',this)">Approve</button> <button onclick="review('${x.id}','reject',this)">Reject</button></td></tr>`).join("")}</table>`
+      <td style="white-space:nowrap"><button onclick="openDoc('${x.id}')">Open PDF</button> <button class="primary" data-op="review:${x.id}" onclick="review('${x.id}','approve',this)">Approve</button> <button data-op="review:${x.id}" onclick="review('${x.id}','reject',this)">Reject</button></td></tr>`).join("")}</table>`
     : `<div class="empty" style="text-align:left">Nothing is waiting for review.
       <p style="margin:8px 0 0">${recent.accounts.length
         ? `New documents from <b>${esc(recent.accounts.join(", "))}</b> stop here before SD runs their actions (such as recording an expense). Open the PDF, check it, then approve or reject.`
@@ -828,7 +906,7 @@ async function renderIssues() {
     ${needs.length ? needs.map(i => issueHtml(i)).join("") : `<div class="empty">Nothing needs you right now.</div>`}
     ${fyi.length ? `<h3>Worth knowing</h3>${fyi.map(i => issueHtml(i)).join("")}` : ""}
     <h3>Activity</h3>${activity}
-    <div class="actions"><button onclick="testNotify(this)">Send test notification</button>${d.recent.length ? `<button onclick="clearHistory(this)">Clear sent history</button>` : ""}</div>`;
+    <div class="actions"><button data-op="test-notify" onclick="testNotify(this)">Send test notification</button>${d.recent.length ? `<button onclick="clearHistory(this)">Clear sent history</button>` : ""}</div>`;
 }
 
 const TOKENS = [["{date:yyyy-MM-dd}", "document date"], ["{year}", "year"], ["{month}", "month (01–12)"], ["{statement}", "statement or invoice number"], ["{account}", "account id"], ["{kind}", "bill, invoice or statement"]];
@@ -872,14 +950,14 @@ function rootHtml() {
   const d = settingsData;
   if (!editingRoot) return `<div class="lrow" style="padding:0">
       <div class="lmain"><b>Base folder</b> <span class="muted">— every account's folder is inside this one</span>
-        <div class="path" style="font-size:14px;color:var(--text)">${esc(d.documentsRoot)}</div>
+        <div class="path" style="font-size:var(--fs-body);color:var(--text)">${esc(d.documentsRoot)}</div>
         ${d.documentsRootExists ? "" : `<div class="hint s-broken">This folder doesn't exist on this computer.</div>`}</div>
       <button onclick="editRoot()">Change</button></div>`;
   return `<b>Base folder</b>
     <div class="muted">It can differ on each computer — for example your Google Drive folder on Windows and on a Mac.</div>
     <label for="root">Base folder on this computer</label>
-    <input type="text" id="root" value="${esc(d.documentsRoot)}" data-original="${esc(d.documentsRoot)}" spellcheck="false">
-    <div class="rowbtns"><button class="primary" onclick="saveRoot(this)">Save</button><button onclick="cancelEdit()">Cancel</button><span class="msg"></span></div>`;
+    <input type="text" id="root" class="mono" value="${esc(d.documentsRoot)}" data-original="${esc(d.documentsRoot)}" spellcheck="false">
+    <div class="rowbtns"><button class="primary" onclick="saveRoot(this)">Save</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
 }
 
 /** Notifications: the global switch, and per group who gets emails and whether anything is sent. */
@@ -891,7 +969,7 @@ function notifyHtml() {
     : `<div class="hint s-broken">The email channel isn't in <code>notifications.routes</code>, so no emails are sent. Add it to actionNeeded, headsUp and info.</div>`;
   const fallback = n.defaultTo ? `go to ${esc(n.defaultTo)}` : "aren't emailed (the email channel has no <code>to</code>)";
   const rows = n.groups.map(g => `
-      <div><b>${esc(g.name)}</b> <span class="muted" style="font-size:12.5px">${g.accounts} account${g.accounts === 1 ? "" : "s"}</span></div>
+      <div><b>${esc(g.name)}</b> <span class="muted small">${g.accounts} account${g.accounts === 1 ? "" : "s"}</span></div>
       <input type="text" data-ngroup="${esc(g.name)}" value="${esc(g.email.join(", "))}" data-original="${esc(g.email.join(", "))}" placeholder="${n.defaultTo ? "uses " + esc(n.defaultTo) : "name@example.com"}" spellcheck="false" autocomplete="off" aria-label="Email addresses for ${esc(g.name)}">
       <label class="check"><input type="checkbox" data-ngroup-on="${esc(g.name)}" ${g.enabled ? "checked" : ""} data-original="${g.enabled}"> Send</label>`).join("");
   return `<b>Notifications</b> <span class="muted">— every notification (problems, sign-ins, new documents, approvals waiting, reminders) for an account goes to its group's addresses</span>
@@ -901,7 +979,7 @@ function notifyHtml() {
       : `<div class="hint">Give accounts a group (Edit an account) to send each group's notifications to its own addresses.</div>`}
     <div class="hint">Accounts with no group${n.ungrouped ? ` (${n.ungrouped})` : ""}, and groups with no addresses, ${fallback}. To stop one account's notifications, edit the account.</div>
     ${emailNote}
-    <div class="rowbtns"><button class="primary" onclick="saveNotify(this)">Save</button><button onclick="testNotify(this)">Send test</button><span class="msg"></span></div>`;
+    <div class="rowbtns"><button class="primary" onclick="saveNotify(this)">Save</button><button data-op="test-notify" onclick="testNotify(this)">Send test</button><span class="msg" role="status"></span></div>`;
 }
 
 async function saveNotify(btn) {
@@ -912,7 +990,7 @@ async function saveNotify(btn) {
   if (error) return setMsg($("#notifyCard"), `<span class="s-broken">${esc(error)}</span>`);
   $("#notifyCard").innerHTML = notifyHtml();
   $("#notifyCard").classList.toggle("off", !settingsData.notifications.enabled);
-  setMsg($("#notifyCard"), `<span class="s-healthy">Saved.</span>`);
+  toast("Notification settings saved.");
 }
 
 function listHtml() {
@@ -926,7 +1004,7 @@ function listHtml() {
 
 function rowHtml(a) {
   return `<div class="lmain"><b>${esc(a.name)}</b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
-      ${(a.sharesSignInWith || []).length ? `<span class="muted" style="font-size:12.5px"> · same sign-in as ${esc(a.sharesSignInWith.join(", "))}</span>` : ""}
+      ${(a.sharesSignInWith || []).length ? `<span class="muted small"> · same sign-in as ${esc(a.sharesSignInWith.join(", "))}</span>` : ""}
       <div class="path" title="${esc(a.example)}">${esc(a.relative)}</div></div>
     <button onclick="editAccount('${esc(a.id)}')">Edit</button>`;
 }
@@ -940,9 +1018,9 @@ function editorHtml(a) {
         <input type="text" id="f-tags" data-field="tags" value="${esc((a.tags || []).join(", "))}" data-original="${esc((a.tags || []).join(", "))}" placeholder="e.g. utility, gas" autocomplete="off">
         ${tagPicker(a.tags)}</div>
       <div><label for="f-folder">Folder <span class="muted" style="font-weight:400">— inside the base folder</span></label>
-        <input type="text" id="f-folder" data-field="folder" list="folderSuggest" value="${esc(a.folder)}" data-original="${esc(a.folder)}" spellcheck="false" autocomplete="off"></div>
+        <input type="text" id="f-folder" class="mono" data-field="folder" list="folderSuggest" value="${esc(a.folder)}" data-original="${esc(a.folder)}" spellcheck="false" autocomplete="off"></div>
       <div><label for="f-file">File name</label>
-        <input type="text" id="f-file" data-field="fileName" value="${esc(a.fileName)}" data-original="${esc(a.fileName)}" spellcheck="false"></div>
+        <input type="text" id="f-file" class="mono" data-field="fileName" value="${esc(a.fileName)}" data-original="${esc(a.fileName)}" spellcheck="false"></div>
       <div class="full" style="grid-column:1/-1">${tokenButtons()}</div>
       <div class="full" style="grid-column:1/-1"><label for="f-quiet">Statements come</label>
         <select id="f-quiet" data-original="${a.quietMonths ? "on" : "off"}">
@@ -955,7 +1033,7 @@ function editorHtml(a) {
     </div>
     <div class="preview" data-preview title="${esc(a.example)}">${esc(a.relative)}</div>
     <div class="rowbtns"><button class="primary" onclick="saveAccount(this)">Save</button><button onclick="cancelEdit()">Cancel</button>
-      <span class="muted">Example: where the latest document on record would be saved.</span><span class="msg"></span></div>`;
+      <span class="muted">Example: where the latest document on record would be saved.</span><span class="msg" role="status"></span></div>`;
 }
 
 const NEW = "__new";
@@ -980,21 +1058,21 @@ function newAccountHtml() {
       <div class="full site-notes" id="n-notes"></div>
       <div id="n-options" class="full"></div>
       <div class="full"><label for="n-cred">Login <span class="muted" style="font-weight:400">— the Bitwarden secret id that holds the username and password (or a reference such as keychain:name)</span></label>
-        <input type="text" id="n-cred" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. 0f8fad5b-d9cb-469f-a165-70867728950e"></div>
+        <input type="text" id="n-cred" class="mono" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. 0f8fad5b-d9cb-469f-a165-70867728950e"></div>
       <div><label for="f-group">Group <span class="muted" style="font-weight:400">— the section it's listed under</span></label>
         <input type="text" id="f-group" list="groupSuggest" data-original="" autocomplete="off"></div>
       <div><label for="f-tags">Tags <span class="muted" style="font-weight:400">— comma-separated</span></label>
         <input type="text" id="f-tags" data-original="" autocomplete="off" placeholder="e.g. bank">${tagPicker([])}</div>
       <div><label for="f-folder">Folder <span class="muted" style="font-weight:400">— inside the base folder</span></label>
-        <input type="text" id="f-folder" list="folderSuggest" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. BANKING/My Bank/{year}"></div>
+        <input type="text" id="f-folder" class="mono" list="folderSuggest" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. BANKING/My Bank/{year}"></div>
       <div><label for="f-file">File name</label>
-        <input type="text" id="f-file" data-original="" spellcheck="false" value="{date:yyyy-MM-dd}-{account}.pdf"></div>
+        <input type="text" id="f-file" class="mono" data-original="" spellcheck="false" value="{date:yyyy-MM-dd}-{account}.pdf"></div>
       <div class="full">${tokenButtons()}</div>
     </div>
     <div class="preview" data-preview>Choose a folder to see where documents will be saved.</div>
     <p class="hint">SD checks the login can be read, adds the account, and records the documents already in its folder so they aren't downloaded again.
       Then sign in once from the account's page.</p>
-    <div class="rowbtns"><button class="primary" onclick="saveNewAccount(this)">Add account</button><button onclick="cancelEdit()">Cancel</button><span class="msg"></span></div>`;
+    <div class="rowbtns"><button class="primary" onclick="saveNewAccount(this)">Add account</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
 }
 
 /** Shows what the chosen site needs: its notes, and a field per option. */
@@ -1020,7 +1098,7 @@ async function saveNewAccount(btn) {
   document.querySelectorAll("#newAcct input").forEach(i => i.dataset.original = i.value);   // nothing unsaved now
   editingId = null;
   sites = null;
-  alert(`Added. ${r.imported ? `${r.imported} document(s) already in its folder were recorded.` : "No documents were in its folder yet."}\n\nNext: choose Sign in now on its page for the first sign-in.`);
+  toast(`Added ${body.name || "the account"}. ${r.imported ? `${r.imported} document(s) already in its folder were recorded.` : "No documents were in its folder yet."} Next: choose Sign in now for the first sign-in.`);
   history.pushState(null, "", `/accounts/${encodeURIComponent(r.id)}?assist`);
   render();
 }
@@ -1042,7 +1120,27 @@ function settingsDirty() {
   return [...document.querySelectorAll("main [data-original], #drawer [data-original]")].some(changed);
 }
 
-function confirmDiscard() { return !settingsDirty() || confirm("Discard your unsaved changes?"); }
+/** The editor that's open: the drawer, or the account, base-folder or new-account editor on Settings. */
+function openEditor() {
+  if (drawer.open) return drawer;
+  if (editingRoot) return $("#rootCard");
+  return editingId ? document.querySelector("main .lrow.editing") : null;
+}
+const editorDirty = () => [...(openEditor()?.querySelectorAll("[data-original]") || [])].some(changed);
+
+/** Asks before closing the open editor over unsaved edits. Other edits on the page, such as Notifications, stay. */
+function confirmDiscard() { return !editorDirty() || confirm("Discard your unsaved changes?"); }
+
+/**
+ * Every way off the current page goes through here: a link, Back or Forward. Asks before losing any unsaved
+ * edits (the drawer's, or anything on Settings) and closes the drawer when leaving.
+ */
+function confirmLeave() {
+  const dirty = drawer.open ? editorDirty() : location.pathname === "/settings" && settingsDirty();
+  if (dirty && !confirm("Leave without saving your changes?")) return false;
+  if (drawer.open) closeDrawer();
+  return true;
+}
 
 function closeEditors() {
   if (editingId && editingId !== NEW) {
@@ -1080,15 +1178,16 @@ function cancelEdit() { if (!confirmDiscard()) return; if (drawer.open) closeDra
 const drawer = document.getElementById("drawer");
 /** Edits an account in a panel over the Accounts pages, with the same editor as Settings. */
 async function editInDrawer(id) {
+  drawerTrigger = document.activeElement;
   document.querySelectorAll("details.more[open]").forEach(m => m.open = false);
-  try { settingsData = await api("/settings"); } catch (e) { return alert("Couldn't load the account's settings: " + errorText(e)); }
+  try { settingsData = await api("/settings"); } catch (e) { return toast("Couldn't load the account's settings: " + errorText(e), "bad"); }
   const a = settingsData.accounts.find(x => x.id === id);
-  if (!a) return alert("This account isn't in config.yaml any more.");
+  if (!a) return toast("This account isn't in config.yaml any more.", "bad");
   editingId = id; editingRoot = false; folderParent = null;
   drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">Edit ${esc(a.name)}</h2><span class="muted">${esc(a.site)}</span>
       <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
     <div class="dbody"><div class="lrow editing">${editorHtml(a)}
-      <a class="more-link" href="/settings" data-nav onclick="closeDrawer()">All settings</a></div></div>
+      <a class="more-link" href="/settings" data-nav>All settings</a></div></div>
     <datalist id="folderSuggest"></datalist>
     <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
   drawer.showModal();
@@ -1096,7 +1195,16 @@ async function editInDrawer(id) {
   input.focus(); input.setSelectionRange(input.value.length, input.value.length);
   suggestFolders(input.value);
 }
-function closeDrawer() { editingId = null; drawer.close(); drawer.innerHTML = ""; }
+let drawerTrigger = null;
+/** Closes the drawer and puts focus back where it was opened from (its menu, if the menu item is hidden now). */
+function closeDrawer() {
+  if (toastBox.parentElement === drawer) document.body.append(toastBox);
+  editingId = null; drawer.close(); drawer.innerHTML = "";
+  const t = drawerTrigger; drawerTrigger = null;
+  if (!t?.isConnected) return;
+  const target = t.closest("details.more:not([open])")?.querySelector("summary") || t;
+  target.focus();
+}
 // Esc asks before throwing away changes; a click on the backdrop closes like Cancel.
 drawer.addEventListener("cancel", e => { e.preventDefault(); cancelEdit(); });
 drawer.addEventListener("mousedown", e => { if (e.target === drawer) cancelEdit(); });
@@ -1115,11 +1223,22 @@ async function postSettings(body) {
 async function saveAccount(btn) {
   const row = document.querySelector(".lrow.editing");
   const id = editingId;
-  const error = await working(btn, "Saving…", () => postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
-    group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] })
-    .then(async err => err || await saveQuiet(id)));
+  let savedFields = false;
+  const error = await working(btn, "Saving…", async () => {
+    const err = await postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
+      group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] });
+    if (err) return err;
+    savedFields = true;
+    return saveQuiet(id);
+  });
+  if (error && savedFields) {
+    // The fields were saved and only "Statements come" wasn't: only that one is still unsaved.
+    row.querySelectorAll("[data-original]:not(#f-quiet)").forEach(i => i.dataset.original = i.type === "checkbox" ? String(i.checked) : i.value);
+    return setMsg(row, `<span class="s-broken">Saved, except “Statements come”: ${esc(error)}</span>`);
+  }
   if (error) return setMsg(row, `<span class="s-broken">${esc(error)}</span>`);
   editingId = null;
+  toast(`Saved ${settingsData.accounts.find(x => x.id === id)?.name || "the account"}'s settings.`);
   if (drawer.open) { closeDrawer(); return render(); }
   $("#acctList").innerHTML = listHtml();
   $("#groupSuggest").innerHTML = (settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("");
@@ -1147,6 +1266,7 @@ async function saveQuiet(id) {
 async function saveRoot(btn) {
   const error = await working(btn, "Saving…", () => postSettings({ documentsRoot: $("#root").value }));
   if (error) return setMsg($("#rootCard"), `<span class="s-broken">${esc(error)}</span>`);
+  toast("Base folder saved.");
   editingRoot = false;
   $("#rootCard").innerHTML = rootHtml();
   for (const a of settingsData.accounts) {
@@ -1225,10 +1345,11 @@ async function refreshBadges() {
   } catch { }
 }
 
-let timer;
+let timer, shownUrl = location.pathname + location.search;
 async function render() {
   clearTimeout(timer);
   const p = location.pathname;
+  shownUrl = p + location.search;
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === p || (p.startsWith("/accounts") && a.getAttribute("href") === "/")));
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
@@ -1236,6 +1357,7 @@ async function render() {
     const searchBox = ["dashSearch", "rcptSearch"].includes(document.activeElement?.id) ? document.activeElement.id : null;
     const focused = searchBox ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     $("#main").innerHTML = html;
+    markPending();
     if (p === "/settings") { folderParent = null; applyFilter(); }
     $("#main").classList.remove("searching");
     if ($("#dashSearch")) applyDashSearch();
@@ -1252,21 +1374,55 @@ function renderUnlessMenuOpen() {
   render();
 }
 
-async function run(id, kind, btn) {
-  await working(btn, "Starting…", async () => {
-    await post(`/accounts/${encodeURIComponent(id)}/${kind}`);
+/**
+ * Checks, sign-ins and gap fills started here, by account: the request only starts one, so it's finished
+ * when the account's status shows it running and then not (or a new last run). Then a toast says how it went.
+ */
+const started = new Map();
+const seen = new Map();   // account id → the account as last shown
+function noteAccounts(list) {
+  for (const a of list) {
+    const s = started.get(a.id);
+    if (s && a.running) s.running = true;
+    else if (s && (s.running || a.lastRun !== s.lastRun)) {
+      started.delete(a.id);
+      const [tone] = statusLine(a);
+      toast(`${a.name}: ${a.lastRun || "done."}`, tone === "bad" ? "bad" : tone === "warn" ? "warn" : "ok");
+    } else if (s && Date.now() - s.at > 30 * 60000) started.delete(a.id);
+    seen.set(a.id, a);
+  }
+}
+async function startRun(id, path, kind, btn) {
+  const ok = await working(btn, "Starting…", async () => {
+    await post(`/accounts/${encodeURIComponent(id)}/${path}`);
     await new Promise(r => setTimeout(r, 400));
+    return true;
   });
+  if (ok) {
+    const a = seen.get(id), name = a?.name || id, docs = `${a?.kind || "document"}s`;
+    started.set(id, { at: Date.now(), lastRun: a?.lastRun, running: false });
+    toast(kind === "assist" ? `Signing in to ${name}: finish in the browser window that opens. You'll see here when it's done.`
+      : kind === "fill" ? `Looking for missing ${docs} for ${name}. You'll see here when it's done.`
+      : `Checking ${name} for new ${docs}. You'll see here when it's done.`, "busy");
+  }
   render();
 }
+const run = (id, kind, btn) => startRun(id, kind, kind, btn);
 async function review(id, decision, btn) {
   // Approving runs the actions, which can take a while.
-  await working(btn, decision === "approve" ? "Approving…" : "Rejecting…", () => post(`/review/${id}/${decision}`));
+  const r = await working(btn, decision === "approve" ? "Approving…" : "Rejecting…", () => post(`/review/${id}/${decision}`));
+  if (r && decision === "approve") toast(r.failed ? `Approved, but ${r.failed} action(s) failed: see Issues.` : "Approved. Its actions ran.", r.failed ? "bad" : "ok");
+  else if (r) toast("Rejected. Its actions won't run.");
   render();
 }
+/** Says how the test went on each channel; one that failed makes it a failure. */
 async function testNotify(btn) {
   const r = await working(btn, "Sending…", () => post("/notifications/test"));
-  if (r) alert(r.length ? r.map(x => `${x.channel}: ${x.ok ? "sent" : x.error}`).join("\n") : "No notification channels are configured.");
+  if (!r) return;
+  if (!r.length) return toast("No notification channels are configured.", "warn");
+  const failed = r.filter(x => !x.ok);
+  toast(failed.length ? `Test notification:\n${r.map(x => `${x.channel}: ${x.ok ? "sent" : x.error}`).join("\n")}`
+    : `Test notification sent to ${r.map(x => x.channel).join(", ")}.`, failed.length ? "bad" : "ok");
 }
 async function dismiss(key, btn) { await working(btn, "Dismissing…", () => post(`/issues/${encodeURIComponent(key)}/dismiss`)); render(); }
 async function dismissAll(btn) {
@@ -1277,13 +1433,7 @@ async function clearHistory(btn) {
   if (!confirm("Clear the list of past notifications?")) return;
   await working(btn, "Clearing…", () => post("/notifications/clear")); render();
 }
-async function fill(id, year, btn) {
-  await working(btn, "Starting…", async () => {
-    await post(`/accounts/${encodeURIComponent(id)}/fill${year ? `?year=${year}` : ""}`);
-    await new Promise(r => setTimeout(r, 400));
-  });
-  render();
-}
+const fill = (id, year, btn) => startRun(id, `fill${year ? `?year=${year}` : ""}`, "fill", btn);
 async function setQuiet(id, value, btn) {
   await working(btn, "Saving…", () => post(`/accounts/${encodeURIComponent(id)}/quiet-months?value=${value}`));
   render();
@@ -1300,12 +1450,12 @@ async function saveExpectFrom(id, btn, clear) {
 async function runActions(docId, btn) {
   if (!confirm("Run this account's actions (such as recording an expense) on this old document?")) return;
   const r = await working(btn, "Running…", () => post(`/documents/${encodeURIComponent(docId)}/run-actions`));
-  if (r && r.failed) alert(`${r.failed} action(s) failed; see Issues.`);
+  if (r) toast(r.failed ? `${r.failed} action(s) failed: see Issues.` : "Its actions ran.", r.failed ? "bad" : "ok");
   render();
 }
 async function importHistory(id, btn) {
   const r = await working(btn, "Importing…", () => post(`/accounts/${encodeURIComponent(id)}/import-history`));
-  if (r) alert(`Imported ${r.added} document(s).`);
+  if (r) toast(`Imported ${r.added} document(s) from its folder.`);
   render();
 }
 
@@ -1315,11 +1465,15 @@ document.addEventListener("click", e => {
   const a = e.target.closest("a[data-nav]");
   if (!a || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
-  if (location.pathname === "/settings" && settingsDirty() && !confirm("Leave without saving your changes?")) return;
+  if (!confirmLeave()) return;
   history.pushState(null, "", a.getAttribute("href"));
   render();
 });
-window.addEventListener("popstate", render);
+// Back and Forward have already changed the address by now: keeping the edits puts the page's address back.
+window.addEventListener("popstate", () => {
+  if (!confirmLeave()) return history.pushState(null, "", shownUrl);
+  render();
+});
 render();
 </script>
 </body>
