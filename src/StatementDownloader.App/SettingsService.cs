@@ -21,7 +21,8 @@ public sealed record AddedAccount(string Id, int Imported, bool DryRun = false);
 /// </summary>
 public static class SettingsService
 {
-    private static readonly SemaphoreSlim Lock = new(1, 1);
+    /// <summary>Held while config.yaml is read and changed, by settings edits and by <see cref="ConfigWatcher"/>.</summary>
+    internal static readonly SemaphoreSlim ConfigLock = new(1, 1);
 
     /// <summary>
     /// Adds an account to config.yaml, checks its login can be read, and imports the documents
@@ -30,7 +31,7 @@ public static class SettingsService
     /// </summary>
     public static async Task<AddedAccount> AddAccountAsync(AppServices s, NewAccount n, bool dryRun = false, CancellationToken ct = default)
     {
-        await Lock.WaitAsync(ct);
+        await ConfigLock.WaitAsync(ct);
         AccountConfig added;
         try
         {
@@ -82,7 +83,7 @@ public static class SettingsService
             // A new list rather than Add: a check may be going through the old one.
             s.Config.Accounts = [.. s.Config.Accounts, added];
         }
-        finally { Lock.Release(); }
+        finally { ConfigLock.Release(); }
 
         var (imported, _) = await HistoryImport.RunAsync(s, added, ct);
         return new AddedAccount(added.Id, imported);
@@ -91,7 +92,7 @@ public static class SettingsService
     /// <summary>Applies a change to the base folder, accounts' locations, groups, tags and notifications.</summary>
     public static async Task<object> ApplyAsync(AppServices s, SettingsChange change, bool dryRun = false, CancellationToken ct = default)
     {
-        await Lock.WaitAsync(ct);
+        await ConfigLock.WaitAsync(ct);
         try
         {
             var path = s.Paths.ConfigFile;
@@ -145,7 +146,7 @@ public static class SettingsService
             s.Config.Notifications.Groups = saved.Notifications.Groups;
         }
         catch (InvalidDataException ex) { throw new SettingsProblem(ex.Message); }
-        finally { Lock.Release(); }
+        finally { ConfigLock.Release(); }
         return await ViewAsync(s, ct);
     }
 

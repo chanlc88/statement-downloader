@@ -180,10 +180,14 @@ statement-downloader settings set documents-root "D:/Statements"
 ```
 
 While the agent is running, these commands send the change to it, so it takes effect at once.
-Changes made by **editing config.yaml by hand** only take effect when the agent restarts:
-`statement-downloader uninstall` then `statement-downloader install`, or sign out and back in.
-Always run `statement-downloader settings check` after a hand edit. The previous version of
-the file is kept as `config.yaml.bak`.
+Changes made by **editing config.yaml by hand** (or copying a new file over it) are picked up
+by the running agent within a few seconds, without a restart. A check already under way finishes
+with the settings it started with. If the edited file doesn't load, the agent logs why and keeps
+using the previous settings. Changes to `ui.port`, `secrets` and `notifications.channels` still
+need a restart (`statement-downloader uninstall` then `statement-downloader install`, or sign out
+and back in); the log says so when one of them changes. Always run
+`statement-downloader settings check` after a hand edit. The previous version of the file is
+kept as `config.yaml.bak` when the agent or the commands above save it.
 
 ## Other commands
 
