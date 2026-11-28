@@ -171,7 +171,13 @@ public static class SettingsService
         foreach (var a in s.Config.Accounts)
         {
             var example = await ExamplePathAsync(s, a, s.Config.DocumentsRoot, a.Folder, a.FileName, ct);
-            accounts.Add(new { a.Id, name = a.DisplayName, a.Site, group = a.Group, tags = a.Tags, notify = a.Notify, sharesSignInWith = Logins.Siblings(s.Config, a).Select(x => x.DisplayName), a.Folder, a.FileName, example, relative = Relative(s.Config.DocumentsRoot, example) });
+            var sched = await s.Schedule.GetAsync(a.Id, ct);
+            accounts.Add(new
+            {
+                a.Id, name = a.DisplayName, a.Site, group = a.Group, tags = a.Tags, notify = a.Notify, sharesSignInWith = Logins.Siblings(s.Config, a).Select(x => x.DisplayName), a.Folder, a.FileName, example, relative = Relative(s.Config.DocumentsRoot, example),
+                // Whether it only has statements in months with activity, and what the site's recipe says.
+                quietMonths = s.Ticks.QuietMonths(a, sched), quietBySite = s.Ticks.QuietMonthsBySite(a),
+            });
         }
         return new
         {

@@ -65,11 +65,21 @@
   .group-head h2 { font-size: 15px; margin: 0; }
   .group-head .caret { display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
   .group-head.collapsed .caret { transform: rotate(-90deg); }
+  .group-head.collapsed + .list { display: none; }
+  /* While searching, collapsed groups open so matches inside them show. */
+  main.searching .group-head.collapsed + .list { display: block; }
+  main.searching .group-head .caret { visibility: hidden; }
+  .dashbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 6px; }
+  .dashbar input[type=search] { flex: 0 1 300px; min-width: 180px; font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); }
+  .dashbar .chips { flex: 1; }
   .list .lhead { padding: 7px 14px; background: var(--chip); font-size: 12.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--line); }
   .list .lhead:first-child { border-top: 0; }
   .toolbar { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
   .toolbar input[type=search] { flex: 1; max-width: 420px; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); }
-  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  /* Not overflow: hidden, which would clip a row's ⋯ menu: the first and last rows round their own corners. */
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .list > :first-child { border-top-left-radius: 9px; border-top-right-radius: 9px; }
+  .list > :last-child { border-bottom-left-radius: 9px; border-bottom-right-radius: 9px; }
   .lrow { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .lrow:first-child { border-top: 0; }
   .lrow .lmain { flex: 1; min-width: 0; }
@@ -96,6 +106,21 @@
   #notifyCard.off .ngroups { opacity: .55; }
   @media (max-width: 700px) { .ngroups { grid-template-columns: 1fr; } .ngroups .h { display: none; } }
   @media (max-width: 700px) { .lrow.editing .fields { grid-template-columns: 1fr; } }
+  /* Editing an account from the Accounts pages: the Settings editor in a panel on the right. */
+  dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(560px, 100vw); padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: -8px 0 30px rgba(0, 0, 0, .18); }
+  dialog.drawer[open] { display: flex; flex-direction: column; animation: slide-in .18s ease-out; }
+  dialog.drawer::backdrop { background: rgba(0, 0, 0, .3); }
+  @keyframes slide-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+  .drawer .dhead { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+  .drawer .dhead h2 { font-size: 16px; margin: 0; flex: 1; }
+  .drawer .dhead .x { border: 0; background: none; font-size: 22px; line-height: 1; padding: 2px 8px; color: var(--muted); }
+  .drawer .dbody { flex: 1; overflow: auto; }
+  .drawer .lrow.editing { background: var(--panel); padding: 14px 18px; min-height: 100%; display: flex; flex-direction: column; }
+  .drawer .lrow.editing > b, .drawer .lrow.editing > .muted:first-of-type { display: none; }
+  .drawer .lrow.editing .fields { grid-template-columns: 1fr; }
+  .drawer .lrow.editing .preview { margin-bottom: auto; }
+  .drawer .lrow.editing .rowbtns { margin: 12px -18px -14px; padding: 12px 18px; background: var(--panel); }
+  .drawer .more-link { display: block; font-size: 13px; margin-top: 10px; }
 
   /* Accounts overview: a summary, then one compact row per account. */
   .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -127,9 +152,7 @@
   details.more .menu button, details.more .menu a { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 6px; color: var(--text); text-decoration: none; font-size: 14px; }
   details.more .menu button:hover, details.more .menu a:hover { background: var(--chip); }
   details.more .menu .sub { display: block; }
-  /* Visible overflow so a row's ⋯ menu isn't clipped; round the header itself instead. */
-  .attention { margin-bottom: 8px; overflow: visible; }
-  .attention .lhead:first-child { border-radius: 9px 9px 0 0; }
+  .attention { margin-bottom: 8px; }
   /* Issues and activity */
   .issue .what { margin-top: 2px; }
   .issue .when { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
@@ -180,6 +203,7 @@
   <span class="muted" id="machine" style="margin-left:auto;font-size:13px"></span>
 </header>
 <main id="main"><p class="muted">Loading…</p></main>
+<dialog class="drawer" id="drawer" aria-labelledby="drawerTitle"></dialog>
 <script>
 const KEY = "__UI_KEY__";
 const $ = s => document.querySelector(s);
@@ -315,6 +339,7 @@ function moreMenu(a) {
     ${signInMain ? `<button ${busy} onclick="run('${a.id}','check',this)">Check now</button>`
       : `<button ${busy} onclick="run('${a.id}','assist',this)">Sign in now<span class="sub">Opens a browser window, signs in, then checks for new ${esc(a.kind)}s.${shared}</span></button>`}
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
+    <button onclick="editInDrawer('${a.id}')">Edit account<span class="sub">Group, tags, folder, file name and notifications.</span></button>
     <a href="/accounts/${a.id}" data-nav>Details and history</a>
   </div></details>`;
 }
@@ -324,7 +349,8 @@ function accountRow(a) {
   const d = a.lastDocument;
   const fresh = d?.firstSeenUtc && Date.now() - new Date(d.firstSeenUtc) < 7 * 864e5;
   const mode = a.signIn && a.signIn.mode !== "own" ? `<span class="mode ${a.signIn.mode}" title="${esc(a.signIn.detail)}">${a.signIn.mode === "every-time" ? "you sign in" : "remembered"}</span>` : "";
-  return `<div class="arow">
+  const words = [a.name, a.id, a.site, a.group, a.folder, a.kind, ...(a.tags || [])].filter(Boolean).join(" ").toLowerCase();
+  return `<div class="arow" data-search="${esc(words)}">
     <div class="c-name"><span class="dot ${tone}"></span><a href="/accounts/${a.id}" data-nav title="${esc(a.signIn?.title || "")}: ${esc(a.signIn?.detail || "")}">${esc(a.name)}</a>${mode}</div>
     <div class="c-latest">${d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
@@ -353,6 +379,7 @@ function summaryHtml(accounts) {
 }
 
 let dashTags = store.get("dashTags", []);
+let dashQuery = "";
 let collapsed = store.get("collapsed", []);
 
 async function renderDashboard() {
@@ -362,9 +389,12 @@ async function renderDashboard() {
   const allTags = [...new Set(s.accounts.flatMap(a => a.tags || []))].sort();
   dashTags = dashTags.filter(t => allTags.includes(t));
   const shown = dashTags.length ? s.accounts.filter(a => (a.tags || []).some(t => dashTags.includes(t))) : s.accounts;
-  const chips = allTags.length ? `<div class="chips" style="margin-bottom:6px"><span class="muted" style="font-size:13px">Show:</span>
+  const chips = `<div class="dashbar">
+      <input type="search" id="dashSearch" placeholder="Search accounts" value="${esc(dashQuery)}" aria-label="Search accounts by name, group, tag, site or folder" title="Name, group, tag, site or folder. Press / to jump here." autocomplete="off">
+      ${allTags.length ? `<div class="chips"><span class="muted" style="font-size:13px">Show:</span>
       ${allTags.map(t => `<button class="chip ${dashTags.includes(t) ? "on" : ""}" onclick="toggleDashTag('${esc(t)}')">${esc(t)}</button>`).join("")}
-      ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" style="font-size:13px">clear</a>` : ""}</div>` : "";
+      ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" style="font-size:13px">clear</a>` : ""}</div>` : ""}</div>
+    <div class="empty" id="noMatch" hidden>No accounts match your search.</div>`;
   const top = summaryHtml(s.accounts);
   if (!shown.length) return top + chips + `<div class="empty">No accounts have the selected tags.</div>`;
   const groups = byGroup(shown);
@@ -375,9 +405,39 @@ async function renderDashboard() {
     return `<div class="group-head ${isCollapsed ? "collapsed" : ""}" onclick="toggleGroup('${esc(g).replace(/'/g, "&#39;")}')">
         <span class="caret">▾</span><h2>${esc(g)}</h2><span class="muted">${list.length} account${list.length === 1 ? "" : "s"}</span>
         ${needs ? `<span class="pill s-needs-assist">${needs} need${needs === 1 ? "s" : ""} you</span>` : ""}</div>
-      ${isCollapsed ? "" : `<div class="list">${list.map(accountRow).join("")}</div>`}`;
+      <div class="list">${list.map(accountRow).join("")}</div>`;
   }).join("");
 }
+
+/** Hides accounts that don't match the search box, and any group or list left empty. */
+function applyDashSearch() {
+  const q = dashQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const main = $("#main");
+  main.classList.toggle("searching", q.length > 0);
+  let any = false;
+  for (const row of main.querySelectorAll(".arow[data-search]")) {
+    const hit = q.every(w => row.dataset.search.includes(w));
+    row.style.display = hit ? "" : "none";
+  }
+  for (const list of main.querySelectorAll(".list")) {
+    const rows = [...list.querySelectorAll(".arow[data-search]")];
+    if (!rows.length) continue;
+    const visible = rows.some(r => r.style.display !== "none");
+    list.style.display = visible || !q.length ? "" : "none";
+    const head = list.previousElementSibling;
+    if (head?.classList.contains("group-head")) head.style.display = list.style.display;
+    if (visible && !list.classList.contains("attention")) any = true;
+  }
+  const none = $("#noMatch");
+  if (none) none.hidden = !q.length || any;
+}
+document.addEventListener("input", e => { if (e.target.id === "dashSearch") { dashQuery = e.target.value; applyDashSearch(); } });
+document.addEventListener("keydown", e => {
+  const box = $("#dashSearch");
+  if (!box) return;
+  if (e.key === "/" && !e.target.closest("input, textarea, select, dialog")) { e.preventDefault(); box.focus(); box.select(); }
+  if (e.key === "Escape" && e.target === box && box.value) { box.value = dashQuery = ""; applyDashSearch(); }
+});
 
 function toggleDashTag(t) {
   dashTags = dashTags.includes(t) ? dashTags.filter(x => x !== t) : [...dashTags, t];
@@ -423,6 +483,7 @@ function accountHead(a) {
       <button class="${signInFirst ? "primary" : ""}" ${busy} onclick="run('${a.id}','assist',this)" title="Opens a browser window, signs in, then checks for new ${esc(a.kind)}s">Sign in now</button>
       <button class="${signInFirst ? "" : "primary"}" ${busy} onclick="run('${a.id}','check',this)">Check now</button>
       ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
+      <button onclick="editInDrawer('${a.id}')">Edit account</button>
     </div>
   </div>`;
 }
@@ -729,6 +790,12 @@ function editorHtml(a) {
       <div><label for="f-file">File name</label>
         <input type="text" id="f-file" data-field="fileName" value="${esc(a.fileName)}" data-original="${esc(a.fileName)}" spellcheck="false"></div>
       <div class="full" style="grid-column:1/-1">${tokenButtons()}</div>
+      <div class="full" style="grid-column:1/-1"><label for="f-quiet">Statements come</label>
+        <select id="f-quiet" data-original="${a.quietMonths ? "on" : "off"}">
+          <option value="off" ${a.quietMonths ? "" : "selected"}>Every month${a.quietBySite ? "" : " (the site's usual)"}</option>
+          <option value="on" ${a.quietMonths ? "selected" : ""}>Only in months with activity, like American Express${a.quietBySite ? " (the site's usual)" : ""}</option>
+        </select>
+        <div class="hint">With activity only, a month without a statement isn't counted as missing or late.</div></div>
       <div class="full" style="grid-column:1/-1"><label class="check"><input type="checkbox" id="f-notify" ${a.notify ? "checked" : ""} data-original="${a.notify}"> Send notifications for this account</label>
         <div class="hint">They go to its group's addresses (set under Notifications above). Off: nothing is sent for it; problems still show under Issues.</div></div>
     </div>
@@ -818,7 +885,7 @@ function addTag(t) {
 
 const changed = i => i.type === "checkbox" ? String(i.checked) !== i.dataset.original : i.value !== i.dataset.original;
 function settingsDirty() {
-  return [...document.querySelectorAll("main input[data-original]")].some(changed);
+  return [...document.querySelectorAll("main [data-original], #drawer [data-original]")].some(changed);
 }
 
 function confirmDiscard() { return !settingsDirty() || confirm("Discard your unsaved changes?"); }
@@ -854,7 +921,33 @@ function editRoot() {
   $("#root").focus();
 }
 
-function cancelEdit() { if (confirmDiscard()) closeEditors(); }
+function cancelEdit() { if (!confirmDiscard()) return; if (drawer.open) closeDrawer(); else closeEditors(); }
+
+const drawer = document.getElementById("drawer");
+/** Edits an account in a panel over the Accounts pages, with the same editor as Settings. */
+async function editInDrawer(id) {
+  document.querySelectorAll("details.more[open]").forEach(m => m.open = false);
+  try { settingsData = await api("/settings"); } catch (e) { return alert("Couldn't load the account's settings: " + errorText(e)); }
+  const a = settingsData.accounts.find(x => x.id === id);
+  if (!a) return alert("This account isn't in config.yaml any more.");
+  editingId = id; editingRoot = false; folderParent = null;
+  drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">Edit ${esc(a.name)}</h2><span class="muted">${esc(a.site)}</span>
+      <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
+    <div class="dbody"><div class="lrow editing">${editorHtml(a)}
+      <a class="more-link" href="/settings" data-nav onclick="closeDrawer()">All settings</a></div></div>
+    <datalist id="folderSuggest"></datalist>
+    <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
+  drawer.showModal();
+  const input = $("#f-folder");
+  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
+  suggestFolders(input.value);
+}
+function closeDrawer() { editingId = null; drawer.close(); drawer.innerHTML = ""; }
+// Esc asks before throwing away changes; a click on the backdrop closes like Cancel.
+drawer.addEventListener("cancel", e => { e.preventDefault(); cancelEdit(); });
+drawer.addEventListener("mousedown", e => { if (e.target === drawer) cancelEdit(); });
+drawer.addEventListener("input", onSettingsInput);
+drawer.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".lrow.editing input")) { e.preventDefault(); saveAccount(drawer.querySelector(".rowbtns .primary")); } });
 
 function setMsg(container, html) { const m = container.querySelector(".msg"); if (m) m.innerHTML = html; }
 
@@ -869,9 +962,11 @@ async function saveAccount(btn) {
   const row = document.querySelector(".lrow.editing");
   const id = editingId;
   const error = await working(btn, "Saving…", () => postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
-    group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] }));
+    group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] })
+    .then(async err => err || await saveQuiet(id)));
   if (error) return setMsg(row, `<span class="s-broken">${esc(error)}</span>`);
   editingId = null;
+  if (drawer.open) { closeDrawer(); return render(); }
   $("#acctList").innerHTML = listHtml();
   $("#groupSuggest").innerHTML = (settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("");
   // A new group shows up under Notifications; keep any unsaved edits there.
@@ -880,6 +975,19 @@ async function saveAccount(btn) {
   const moved = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
   moved.scrollIntoView({ block: "nearest" });
   moved.classList.add("saved");
+}
+
+/** Saves the "Statements come" choice if it changed: back to the site's default when it matches. Returns an error, or null. */
+async function saveQuiet(id) {
+  const sel = $("#f-quiet");
+  if (!sel || sel.value === sel.dataset.original) return null;
+  const a = settingsData.accounts.find(x => x.id === id);
+  const value = (sel.value === "on") === !!a?.quietBySite ? "site" : sel.value;
+  try {
+    await post(`/accounts/${encodeURIComponent(id)}/quiet-months?value=${value}`);
+    settingsData = await api("/settings");
+    return null;
+  } catch (e) { return errorText(e); }
 }
 
 async function saveRoot(btn) {
@@ -952,7 +1060,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && e.target.matches(".lrow.editing input")) editingId === NEW ? saveNewAccount($("#newAcct .rowbtns button")) : saveAccount();
   if (e.key === "Enter" && e.target.id === "root") saveRoot();
 });
-window.addEventListener("beforeunload", e => { if (location.pathname === "/settings" && settingsDirty()) e.preventDefault(); });
+window.addEventListener("beforeunload", e => { if ((location.pathname === "/settings" || drawer.open) && settingsDirty()) e.preventDefault(); });
 
 async function refreshBadges() {
   try {
@@ -971,8 +1079,14 @@ async function render() {
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
       : p === "/review" ? await renderReview() : p === "/issues" ? await renderIssues() : p === "/settings" ? await renderSettings() : await renderDashboard();
+    const focused = document.activeElement?.id === "dashSearch" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     $("#main").innerHTML = html;
     if (p === "/settings") { folderParent = null; applyFilter(); }
+    $("#main").classList.remove("searching");
+    if ($("#dashSearch")) {
+      applyDashSearch();
+      if (focused) { const box = $("#dashSearch"); box.focus(); box.setSelectionRange(...focused); }
+    }
   } catch (e) { $("#main").innerHTML = `<div class="issue"><b>Couldn't load</b>${esc(e.message)}</div>`; }
   refreshBadges();
   // The settings page isn't refreshed on a timer, so it never wipes what you're typing.
