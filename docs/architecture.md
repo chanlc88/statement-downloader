@@ -1,6 +1,7 @@
 # Statement Downloader — Architecture
 
-Status: initial draft · Last updated: 2026-11-19 · See also [functional-spec.md](functional-spec.md)
+Status: current · Last updated: 2026-11-28 · See also [functional-spec.md](functional-spec.md),
+[site-recipes.md](site-recipes.md), and the planned [receipts architecture](receipts/architecture.md)
 
 ## 1. Overview
 
@@ -33,11 +34,11 @@ code small.
 
 | Project | Responsibility | Key dependencies |
 |---|---|---|
-| `StatementDownloader.Core` | Domain model, config loading, scheduling, cycle learning, account runs, filing, auth state, notifications, JSON stores. | YamlDotNet |
+| `StatementDownloader.Core` | Domain model, config loading, in-place config edits (`ConfigEditor`) and live reload (`ConfigReload`), scheduling, cycle learning, gap finding (`GapFinder`), shared logins (`Logins`), account runs, filing, auth state, notifications, the sign-in-code mailbox (`Mailbox`), JSON stores. | YamlDotNet, MailKit |
 | `StatementDownloader.Sites` | A Playwright base class (profiles, downloads, assisted sign-in, diagnostics), the site-recipe engine that runs the YAML recipes in `sites/` (embedded at build), PDF text extraction, and any code-based sites. | Microsoft.Playwright, PdfPig, YamlDotNet |
 | `StatementDownloader.Secrets` | `ISecretProvider` for Bitwarden Secrets Manager and env vars; `ITokenStore` for Windows Credential Manager / macOS Keychain. | Bitwarden.Secrets.Sdk |
 | `StatementDownloader.Actions` | `IDocumentAction` implementations: `webhook`, `run-command`. Notification channels (`ntfy`, `email`). | — |
-| `StatementDownloader.App` | Composition root: CLI parsing, hosted agent, minimal-API web UI, OS install. | ASP.NET Core |
+| `StatementDownloader.App` | Composition root: CLI parsing, agent commands (`AgentCommands`: `accounts …`, `settings …`, `agent-guide`), `SettingsService` (shared by the Settings page and those commands), `ConfigWatcher`, hosted agent, minimal-API web UI (`WebUi`, single-page `ui/index.html`), OS install. | ASP.NET Core |
 | `StatementDownloader.Tests` | Unit tests for core logic and parsers. | xUnit |
 
 ## 3. Key flows
@@ -47,7 +48,7 @@ code small.
 ```
 Agent timer (hourly) / `tick`
   └─ acquire run lock (dataDir/run.lock)
-  └─ for each enabled account:
+  └─ for each enabled account (accounts sharing a login are run together, see §3.4):
         decision = SchedulePlanner.Decide(account, schedule state, document history, auth state, now)
         None          → skip
         SignInOnly    → AccountRunner.Run(signInOnly)
@@ -79,6 +80,44 @@ background. The Playwright base class launches a headed browser with the account
 persistent profile, fills the credentials, then polls the site's `IsSignedIn` check
 every 2 seconds for up to 10 minutes while the person completes the challenge. On
 success the run continues straight into the document check.
+
+For `yourBrowser` sites, `BrowserSession` instead starts the installed Chrome (or Edge) with its
+own user-data folder next to the profile, no sync and no extensions, and a remote-debugging
+port bound to `127.0.0.1`. It then attaches with `ConnectOverCDPAsync`, so the person passes the
+site's human check in a real browser and the recipe drives the same window afterwards. The
+window is closed when the run ends. `attended` / `unattended` decide whether a scheduled run may
+open the window by itself (`SiteContext` interactive flag and the `NeedsPerson` / `OpensWindow`
+properties on the fetcher). With `emailCode`, the fetcher asks `Mailbox` (IMAP, read-only) for
+the newest matching message after the sign-in and types the code.
+
+### 3.4 Shared logins
+
+`Logins` groups enabled accounts by (site, credential). A login has one id, one browser profile
+folder (taken over from an older per-account profile the first time), one auth state and one
+"needs you" issue. When any account on a login is due, `TickRunner` runs its siblings in the
+same browser session. Each downloaded document is matched to an account by `accountOption`
+(plus `siteOptions.formerAccounts`) and skipped if it matches none.
+
+### 3.5 Gaps and fill
+
+`GapFinder.Find(dates, expectFrom, marks, quiet)` is pure. It derives the usual cycle (the
+lower quartile of intervals, so long holes don't stretch it), lists expected slots between
+documents and back to `expectFrom`, and applies the person's marks (`GetMyself`,
+`NoStatement`) and a fill's findings (not on the site). With quiet months, slots without a
+document aren't counted as missing. A fill run passes the open slots' date ranges to the
+fetcher in `SiteContext`, which downloads only listed documents in those ranges. The results
+are filed as `Backfilled`, so actions skip them unless asked (`ActionsRequested`).
+`expectFrom`, the marks and the per-account quiet-months override live in
+`schedule-state.json`.
+
+### 3.6 Config changes
+
+`ConfigEditor` rewrites only the lines it changes, keeping comments, writes
+`config.yaml.bak`, and validates by loading the result first. `ConfigWatcher` (a file watcher
+plus a slow poll) reloads the file after any change. `ConfigReload.Apply` copies the new values
+into the live objects and swaps the account list, so a run already in progress finishes with
+the settings it started with. Settings that are only read at startup (e.g. the UI port) are
+logged as needing a restart. A file that doesn't load is logged and ignored.
 
 ## 4. Scheduling model
 
@@ -163,10 +202,13 @@ macOS `~/Library/Application Support/statement-downloader`), written atomically
 | `documents.json` | Every filed document per account: date, statement #, amount, path, hash, first seen, action results, review state. |
 | `auth-state.json` | Current sign-in state per account. |
 | `auth-events.json` | Sign-in history. |
-| `schedule-state.json` | Last checks and overdue notices per account. |
-| `issues.json` | Open and resolved issues, notification history, held notifications. |
+| `schedule-state.json` | Last checks and overdue notices per account; gap marks, documents-start month and quiet-months override. |
+| `notifications.json` | Open, resolved and dismissed issues, notification history, held notifications. |
 | `profiles/` | Browser profiles (cookies). Treat as sensitive. |
-| `diagnostics/` | Failure screenshots and HTML. |
+| `diagnostics/` | Failure screenshots and HTML (and `--capture` page snapshots). |
+| `run.lock` | Held during a tick, check, fill or review approval, so two never run at once. |
+| `agent.log` | The background agent's log. |
+| `ui-key` | The per-install key for state-changing UI requests. |
 
 JSON files are adequate for one user with tens of accounts; the stores sit behind
 interfaces so SQLite can replace them later.
@@ -198,6 +240,8 @@ interfaces so SQLite can replace them later.
   ([how](site-recipes.md#writing-a-recipe)). Only when a recipe can't express the
   site, derive from `PlaywrightSiteFetcher` and add it to `SiteRegistry.CodeSites`.
 - **New action**: implement `IDocumentAction` with a unique `Type` and register it.
+- **New document type**: see the [receipts architecture](receipts/architecture.md) for how
+  orders (rather than periodic documents) are added on the same sign-in pipeline.
 - **New notification channel**: implement `INotificationChannel` (or `IEmailChannel`, to
   receive the group's addresses in `Notification.EmailTo`).
 

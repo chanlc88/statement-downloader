@@ -20,7 +20,16 @@ const string Usage = """
       gaps <account>             List the documents missing from the account's history
       fill <account> [--year <yyyy>] [--assist]
                                  Look on the site for the missing documents (or one year's)
-                                 and download the ones it still has
+                                 and download the ones it still has. For a receipt account,
+                                 read every order of that year (default this year)
+      map <account> --url <address> [--minutes <n>]
+                                 Mapping a new site: opens a Chrome window with the account's profile,
+                                 fills its login into sign-in forms (you press Sign in) and saves each
+                                 page you visit until you close the window
+      receipts list [--account <id>] [--year <yyyy>] [--month <m>] [--json]
+                                 Orders on record, with their items
+      receipts export [--account <id>] [--year <yyyy>] [--month <m>] [--out <file.csv>]
+                                 The same orders as CSV, one row per item (stdout without --out)
       secrets set-token [name]   Store a token in the OS credential store (default: the Bitwarden
                                  access token; any other name is usable as keychain:<name>)
       secrets test <reference>   Check that a secret reference resolves (prints no secret)
@@ -229,6 +238,61 @@ try
                     var v = await services.Secrets.GetValueAsync(reference);
                     Console.WriteLine($"OK: value of {v.Length} characters.");
                 }
+                return 0;
+            }
+
+        case "map":
+            {
+                var account = services.Account(Arg(1));
+                var ui = argList.IndexOf("--url");
+                var url = ui >= 0 ? Arg(ui + 1) : throw new ArgumentException("Give the page to start on: map <account> --url <address>");
+                var mi = argList.IndexOf("--minutes");
+                var minutes = mi >= 0 ? double.Parse(Arg(mi + 1), System.Globalization.CultureInfo.InvariantCulture) : 30;
+                SiteCredential? login = null;
+                try { login = await services.Secrets.GetCredentialAsync(account.Credential); }
+                catch (Exception ex) when (ex is not OperationCanceledException) { Console.WriteLine($"Couldn't read the login ({ex.Message}); type it yourself."); }
+                var outDir = Path.Combine(services.Paths.DiagnosticsDir(account.Id), "map-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", System.Globalization.CultureInfo.InvariantCulture));
+                Console.WriteLine($"A Chrome window opens on {url}. Sign in (your login is filled in; you press Sign in), then visit the pages SD should read. Close the window when you're done (or after {minutes:0} minutes).");
+                var saved = await PageRecorder.RecordAsync(Logins.ProfileDir(services.Paths, services.Config, account), url, outDir, login, TimeSpan.FromMinutes(minutes), Console.WriteLine);
+                Console.WriteLine($"{account.Id}: saved {saved} page(s) to {outDir}");
+                return 0;
+            }
+
+        case "receipts" when argList.ElementAtOrDefault(1) is "list" or "export":
+            {
+                string? Opt(string name) { var i = argList.IndexOf(name); return i >= 0 && i + 1 < argList.Count ? argList[i + 1] : null; }
+                int? Num(string name) => Opt(name) is { } v ? int.Parse(v, System.Globalization.CultureInfo.InvariantCulture) : null;
+                var account = Opt("--account");
+                if (account is not null) account = services.Account(account).Id;
+                var orders = ReceiptFilter.Apply(await services.Receipts.GetAsync(), account, Num("--year"), Num("--month"))
+                    .OrderBy(o => o.OrderDate).ToList();
+                var names = services.Config.Accounts.ToDictionary(a => a.Id, a => a.DisplayName);
+                if (argList[1] == "export")
+                {
+                    var csv = ReceiptCsv.Write(orders, id => names.GetValueOrDefault(id, id));
+                    if (Opt("--out") is { } outFile)
+                    {
+                        await File.WriteAllTextAsync(outFile, csv, new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+                        Console.WriteLine($"Wrote {orders.Count} order(s), {orders.Sum(o => Math.Max(1, o.Items.Count))} row(s), to {Path.GetFullPath(outFile)}");
+                    }
+                    else Console.Write(csv);
+                    return 0;
+                }
+                if (argList.Contains("--json"))
+                {
+                    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(orders, JsonFile.Options));
+                    return 0;
+                }
+                if (orders.Count == 0) { Console.WriteLine("No orders on record."); return 0; }
+                var us = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+                foreach (var o in orders)
+                {
+                    var refund = o.RefundTotal > 0 ? $", refunded {o.RefundTotal.ToString("C", us)}" : "";
+                    Console.WriteLine($"{o.OrderDate:yyyy-MM-dd}  {o.OrderNumber}  {o.Total.ToString("C", us),10}  {o.Status.ToString().ToLowerInvariant()}{refund}  {o.Card}");
+                    foreach (var i in o.Items)
+                        Console.WriteLine($"      {i.Quantity} × {(i.Title.Length > 70 ? i.Title[..70] + "…" : i.Title)}  {i.Amount.ToString("C", us)}{(i.Seller is null ? "" : $"  ({i.Seller})")}");
+                }
+                Console.WriteLine($"{orders.Count} order(s), {orders.Sum(o => o.Total - o.RefundTotal).ToString("C", us)} after refunds.");
                 return 0;
             }
 

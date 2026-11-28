@@ -5,12 +5,13 @@ using StatementDownloader.Core;
 namespace StatementDownloader.Sites.Recipes;
 
 /// <summary>Runs a <see cref="SiteRecipe"/>: everything site-specific comes from the recipe.</summary>
-public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher, IHasDocumentParser
+public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher, IHasDocumentParser, IDescribedSite
 {
     public SiteRecipe Recipe => recipe;
     public IDocumentParser Parser { get; } = new RecipeParser(recipe.Parse);
     public override string SiteId => recipe.Id;
     public override string DisplayName => recipe.Name;
+    public SiteDescription Description => SiteDescription.From(recipe);
     protected override string StartUrl => recipe.SignIn.Url;
     protected override IReadOnlyCollection<string>? SignInCookieNames => recipe.SignIn.RememberCookies;
     protected override bool AttendedOnly => recipe.SignIn.Attended;

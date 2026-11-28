@@ -29,7 +29,8 @@ public sealed class AccountRunner(
     NotificationCenter notify,
     UiLinks links,
     TimeProvider clock,
-    ILoggerFactory loggers)
+    ILoggerFactory loggers,
+    IReceiptStore? receipts = null)
 {
     private readonly ILogger _log = loggers.CreateLogger<AccountRunner>();
     public ActionRunner Actions => actions;
@@ -79,6 +80,9 @@ public sealed class AccountRunner(
         try
         {
             var known = (await documents.GetAsync(account.Id, ct)).Select(d => new KnownDocument(d.DocumentDate, d.StatementNumber)).ToList();
+            var knownOrders = account.Kind == DocumentKind.Receipt && receipts is not null
+                ? (await receipts.GetAsync(account.Id, ct)).Select(KnownOrder.From).ToList()
+                : [];
             SiteResult result;
             SiteCredential credential;
             try { credential = await secrets.GetCredentialAsync(account.Credential, ct); }
@@ -96,6 +100,7 @@ public sealed class AccountRunner(
                     WorkDir = workDir,
                     DiagnosticsDir = paths.DiagnosticsDir(account.Id),
                     Known = known,
+                    KnownOrders = knownOrders,
                     Backfill = backfill,
                     SignInOnly = mode == RunMode.SignInOnly && backfill is null,
                     Interactive = interactive,
@@ -142,6 +147,9 @@ public sealed class AccountRunner(
             }
             if (mode == RunMode.Full) await notify.ResolveAsync(DocumentIssueKey(account.Id), $"{account.DisplayName}: {account.KindWord}s are downloading again.", ct);
 
+            if (account.Kind == DocumentKind.Receipt)
+                return await RecordOrdersAsync(account, result, mode, now, backfill is not null, state, ct);
+
             var added = 0;
             foreach (var found in result.Documents.OrderBy(d => d.DocumentDate))
                 if (await FileDocumentAsync(account, found, known, now, backfill is not null, ct) is not null) added++;
@@ -161,6 +169,44 @@ public sealed class AccountRunner(
         {
             try { Directory.Delete(workDir, recursive: true); } catch (IOException) { }
         }
+    }
+
+    /// <summary>
+    /// Records the orders a receipt site read: new ones are added, re-read ones updated. One
+    /// notification per check says what came in (not one per order); a backfill is recorded quietly.
+    /// </summary>
+    private async Task<RunReport> RecordOrdersAsync(AccountConfig account, SiteResult result, RunMode mode, DateTimeOffset now, bool backfilled, VendorAuthState state, CancellationToken ct)
+    {
+        if (receipts is null) return new(account.Id, state.Status, 0, 0, "Signed in; receipts aren't set up in this build.");
+        var recorder = new ReceiptRecorder(config.DocumentsRoot, receipts);
+        int added = 0, updated = 0;
+        decimal addedTotal = 0;
+        foreach (var found in result.Orders.OrderBy(o => o.OrderDate))
+        {
+            var (outcome, order) = await recorder.RecordAsync(account, found, now, backfilled, ct);
+            if (outcome == ReceiptOutcome.Added) { added++; addedTotal += order.Total; }
+            else if (outcome == ReceiptOutcome.Updated) updated++;
+        }
+
+        if (added > 0 && !backfilled)
+            await notify.NotifyAsync(new Notification
+            {
+                Level = NotificationLevel.Info,
+                AccountId = account.Id,
+                Title = $"{added} new order{(added == 1 ? "" : "s")} from {account.DisplayName}",
+                Message = $"{added} order{(added == 1 ? "" : "s")} totalling {addedTotal.ToString("C", CultureInfo.GetCultureInfo("en-US"))} recorded, with invoices saved." +
+                          (updated > 0 ? $" {updated} earlier order{(updated == 1 ? " was" : "s were")} updated (charges or refunds)." : ""),
+                Link = links.Receipts,
+            }, ct);
+
+        var left = result.OrdersLeft == 0 ? ""
+            : backfilled ? $" {result.OrdersLeft} more to read: read the same year again for them."
+            : $" {result.OrdersLeft} more to read next time.";
+        var summary = mode == RunMode.SignInOnly ? "Signed in."
+            : backfilled ? $"Signed in; {added} older order(s) recorded, {updated} updated.{left}"
+            : added == 0 && updated == 0 ? $"Signed in; no new orders.{left}"
+            : $"Signed in; {added} new order(s), {updated} updated.{left}";
+        return new(account.Id, state.Status, added, 0, summary) { Listed = mode == RunMode.Full };
     }
 
     private async Task<DocumentRecord?> FileDocumentAsync(AccountConfig account, FoundDocument found, List<KnownDocument> known, DateTimeOffset now, bool backfilled, CancellationToken ct)

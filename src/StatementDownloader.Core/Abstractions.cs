@@ -27,6 +27,8 @@ public sealed record SiteContext
     public required string DiagnosticsDir { get; init; }
     /// <summary>Documents already on record, so only new ones are downloaded.</summary>
     public IReadOnlyList<KnownDocument> Known { get; init; } = [];
+    /// <summary>Receipt accounts: the orders already on record, so only new or changed ones are read.</summary>
+    public IReadOnlyList<KnownOrder> KnownOrders { get; init; } = [];
     /// <summary>
     /// Filling gaps: download the listed documents dated in these ranges (that aren't on record)
     /// instead of the ones newer than the newest on record.
@@ -53,6 +55,10 @@ public sealed record SiteResult
     public string? FailureDetail { get; init; }
     public DateTimeOffset? RememberedUntilUtc { get; init; }
     public IReadOnlyList<FoundDocument> Documents { get; init; } = [];
+    /// <summary>Receipt sites: the new and re-read orders, each with its invoice in the work folder.</summary>
+    public IReadOnlyList<FoundOrder> Orders { get; init; } = [];
+    /// <summary>Receipt sites: orders listed but not read this time (an invoice failed, or the per-run limit was reached). They're tried again next time.</summary>
+    public int OrdersLeft { get; init; }
     /// <summary>The oldest date in the site's document list, when the list was read.</summary>
     public DateOnly? OldestListed { get; init; }
     /// <summary>Set when signed in but listing/downloading documents failed.</summary>
@@ -115,4 +121,5 @@ public sealed record UiLinks(string BaseUrl)
     public string Account(string id) => $"{BaseUrl}/accounts/{Uri.EscapeDataString(id)}";
     public string Assist(string id) => $"{BaseUrl}/accounts/{Uri.EscapeDataString(id)}?assist=1";
     public string Review => $"{BaseUrl}/review";
+    public string Receipts => $"{BaseUrl}/receipts";
 }

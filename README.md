@@ -17,7 +17,8 @@ especially when a site needs you to sign in.
   records the bill in your accounting system.
 
 > Status: early. Twelve site recipes so far (American Express, Bank of America, Capital One, Chase, Citi, Synchrony and U.S. Bank statements; DeKalb County water,
-> Georgia Power and SCANA Energy gas in Georgia; Republic Services waste; and Westfield Insurance bills), verified against the live sites. See [docs/](docs/) for the spec, architecture and recipe format.
+> Georgia Power and SCANA Energy gas in Georgia; Republic Services waste; and Westfield Insurance bills), verified against the live sites, plus Amazon order receipts
+> (new, not yet verified live). See [docs/](docs/README.md) for the spec, architecture and recipe format, and the planned [receipts](docs/receipts/functional-spec.md) feature.
 
 ## Quick start
 

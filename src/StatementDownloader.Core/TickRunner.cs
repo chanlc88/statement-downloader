@@ -150,6 +150,7 @@ public sealed class TickRunner(
     public async Task<FillOutcome> FillGapsAsync(AccountConfig account, int? year, bool interactive, CancellationToken ct = default)
     {
         using var runLock = TryLock(wait: TimeSpan.FromMinutes(15)) ?? throw new InvalidOperationException("Another run is in progress; try again shortly.");
+        if (account.Kind == DocumentKind.Receipt) return await FillOrdersAsync(account, year, interactive, ct);
         var kind = account.KindWord;
         var gaps = await GapsAsync(account, ct);
         if (gaps is null) return new(0, 0, 0, $"SD needs at least {GapFinder.MinimumDocuments} {kind}s on record to know what's missing.");
@@ -209,6 +210,21 @@ public sealed class TickRunner(
         await schedule.SaveAsync(state, ct);
         await notify.SendDueAsync(ct);
         return new(found, wanted.Count, still.Count, message);
+    }
+
+    /// <summary>
+    /// Receipt accounts have no gaps to find: a backfill reads every order the site lists for a year
+    /// (this year when none is given). Orders already on record are only re-read if they changed.
+    /// </summary>
+    private async Task<FillOutcome> FillOrdersAsync(AccountConfig account, int? year, bool interactive, CancellationToken ct)
+    {
+        var y = year ?? TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).Year;
+        var range = new DateRange(new DateOnly(y, 1, 1), new DateOnly(y, 12, 31));
+        var run = await runner.RunAsync(account, RunMode.Full, interactive, ct, backfill: [range]);
+        await notify.SendDueAsync(ct);
+        return run.Listed
+            ? new(run.NewDocuments, 0, 0, $"{y}: {run.Summary}")
+            : new(0, 0, 0, $"Couldn't read the {y} orders: {run.Summary}");
     }
 
     /// <summary>Records what the person says about a missing document (<see cref="GapMark.None"/> clears it).</summary>

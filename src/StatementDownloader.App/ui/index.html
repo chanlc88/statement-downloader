@@ -192,6 +192,23 @@
   .gapbar .what { font-weight: 600; }
   .gapbar input[type=month] { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
   .attention .lhead { color: var(--bad); }
+  /* Receipts */
+  .rbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  .rbar select, .rbar input[type=search] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
+  .rbar select, .gapbar select { width: auto; }
+  .rbar input[type=search] { width: auto; min-width: 220px; flex: 1; max-width: 360px; }
+  .rbar .push { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .rtotals { display: flex; gap: 6px 22px; flex-wrap: wrap; margin: 0 0 14px; }
+  .rtotals b { font-size: var(--fs-section); }
+  .rsource { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px; }
+  .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
+  .order .ohead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+  .order .num { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); }
+  .order .tot { margin-left: auto; font-weight: 600; }
+  .order table { border: 0; border-radius: 0; margin-top: 6px; background: none; }
+  .order td, .order th { padding: 4px 10px 4px 0; font-size: var(--fs-small); }
+  .order .amt { text-align: right; white-space: nowrap; }
+  .order .ofoot { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
   @media (max-width: 720px) {
     .arow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
     .arow .c-act { grid-column: 2; grid-row: 1 / span 3; }
@@ -218,6 +235,7 @@
   <nav>
     <a href="/" data-nav>Accounts</a>
     <a href="/review" data-nav>Review <span id="reviewBadge"></span></a>
+    <a href="/receipts" data-nav>Receipts</a>
     <a href="/issues" data-nav>Issues <span id="issueBadge"></span></a>
     <a href="/settings" data-nav>Settings</a>
   </nav>
@@ -378,7 +396,7 @@ const showDoc = (id, btn) => working(btn, "Opening…", () => post(`/documents/$
 
 /** What's going on with the account, in plain words: [tone, text]. Tone: ok, warn, bad or busy. */
 function statusLine(a) {
-  if (a.running) return ["busy", ["assist", "fill-assist"].includes(a.running) ? "Waiting for you in the browser window…" : a.running === "fill" ? `Looking for older ${a.kind}s…` : "Checking now…"];
+  if (a.running) return ["busy", ["assist", "fill-assist"].includes(a.running) ? "Waiting for you in the browser window…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading older orders…" : `Looking for older ${a.kind}s…`) : "Checking now…"];
   if (a.auth.status === "assisting") return ["busy", "Signing in…"];
   if (a.auth.status === "needs-assist") return ["bad", "Needs you to sign in"];
   if (a.auth.status === "broken") return ["bad", `Can't sign in${a.auth.explain ? `: ${a.auth.explain}` : ""}`];
@@ -399,7 +417,7 @@ function statusLine(a) {
 
 /** The one button the account needs now: sign in, review, or check. */
 function mainAction(a) {
-  if (a.running || a.auth.status === "assisting") return `<button disabled>${a.running === "check" ? "Checking…" : a.running === "fill" ? "Filling gaps…" : "Signing in…"}</button>`;
+  if (a.running || a.auth.status === "assisting") return `<button disabled>${a.running === "check" ? "Checking…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading orders…" : "Filling gaps…") : "Signing in…"}</button>`;
   if (["needs-assist", "unknown", "expiring-soon", "broken"].includes(a.auth.status)) return `<button class="primary" data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in</button>`;
   if (a.pendingReview) return `<a class="button primary" href="/review" data-nav>Review</a>`;
   return `<button data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`;
@@ -415,6 +433,8 @@ function moreMenu(a) {
     ${signInMain ? `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`
       : `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in now<span class="sub">Opens a browser window, signs in, then checks for new ${esc(a.kind)}s.${shared}</span></button>`}
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
+    ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
+    ${a.kind === "receipt" ? `<a href="/receipts?account=${encodeURIComponent(a.id)}" data-nav>Orders</a>` : ""}
     <button onclick="editInDrawer('${a.id}')">Edit account<span class="sub">Group, tags, folder, file name and notifications.</span></button>
     <a href="/accounts/${a.id}" data-nav>Details and history</a>
   </div></details>`;
@@ -428,11 +448,20 @@ function accountRow(a) {
   const words = [a.name, a.id, a.site, a.group, a.folder, a.kind, ...(a.tags || [])].filter(Boolean).join(" ").toLowerCase();
   return `<div class="arow" data-search="${esc(words)}">
     <div class="c-name"><span class="dot ${tone}"></span><a href="/accounts/${a.id}" data-nav title="${esc(a.signIn?.title || "")}: ${esc(a.signIn?.detail || "")}">${esc(a.name)}</a>${mode}</div>
-    <div class="c-latest">${d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
+    <div class="c-latest">${a.kind === "receipt" ? latestOrderHtml(a) : d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
     <div class="c-status ${tone}">${esc(text)}<div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
     <div class="c-act">${mainAction(a)}${moreMenu(a)}</div>
   </div>`;
+}
+
+/** A receipt account's newest order, and how many are on record. */
+function latestOrderHtml(a) {
+  const o = a.lastOrder;
+  if (!o) return `<span class="muted">No orders yet</span>`;
+  const fresh = o.firstSeenUtc && Date.now() - new Date(o.firstSeenUtc) < 7 * 864e5;
+  return `${day(o.date)} · ${money(o.total)}${fresh ? `<span class="new">NEW</span>` : ""}
+    <a href="/receipts?account=${encodeURIComponent(a.id)}" data-nav>${a.orderCount} order${a.orderCount === 1 ? "" : "s"}</a>`;
 }
 
 /** Does anything need me? Then what's waiting, and what came in. */
@@ -535,6 +564,9 @@ const reasonText = {
 /** When documents come, and how SD checks for them, in words. */
 function scheduleText(a) {
   const e = a.estimate, k = a.kind;
+  if (k === "receipt") return a.schedule === "auto (learned)"
+    ? "SD checks for new orders once a day. Orders from the last 60 days are read again now and then, so later shipments and refunds are picked up."
+    : `SD checks for new orders ${esc(a.schedule)}.`;
   if (!e) return a.schedule === "auto (learned)"
     ? `SD learns when ${esc(k)}s come once it has 3 of them (it has ${a.documentCount}). Until then it checks once a day.`
     : `SD checks ${esc(a.schedule)}.`;
@@ -560,6 +592,7 @@ function accountHead(a) {
       <button class="${signInFirst ? "primary" : ""}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)" title="Opens a browser window, signs in, then checks for new ${esc(a.kind)}s">Sign in now</button>
       <button class="${signInFirst ? "" : "primary"}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>
       ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
+      ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
       <button onclick="editInDrawer('${a.id}')">Edit account</button>
     </div>
   </div>`;
@@ -707,9 +740,130 @@ async function renderAccount(id, assist) {
     <h3>When ${esc(a.kind)}s come</h3>
     <div class="card"><p style="margin:0">${scheduleText(a)}</p>
       <p class="sub" style="margin:8px 0 0">Saved to <code>${esc(a.folder)}</code></p></div>
-    <h3>${esc(a.kind[0].toUpperCase() + a.kind.slice(1))}s</h3>${documentsHtml(a, d.documents, d.gaps)}
+    ${a.kind === "receipt" ? `<h3>Orders</h3>${ordersByYearHtml(a, d.orders || [])}`
+      : `<h3>${esc(a.kind[0].toUpperCase() + a.kind.slice(1))}s</h3>${documentsHtml(a, d.documents, d.gaps)}`}
     <h3>Sign-ins</h3>${signInsHtml(d.signIns)}`;
 }
+
+/** A receipt account's orders by year, with the button that reads a whole year. */
+function ordersByYearHtml(a, years) {
+  const busy = a.running || a.auth.status === "assisting" ? "disabled" : "";
+  const thisYear = new Date().getFullYear();
+  const reader = `<div class="card gapbar"><span class="what">Read a year's orders</span>
+    <select id="readYear" aria-label="Year">${Array.from({ length: 15 }, (_, i) => thisYear - i).map(y => `<option>${y}</option>`).join("")}</select>
+    <button ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',$('#readYear').value,this)">Read orders</button>
+    <span class="sub" style="flex-basis:100%">A check reads the last three months. This reads every order of the year you choose. Orders already on record are only read again if they changed.</span></div>`;
+  if (!years.length) return reader + `<div class="empty">No orders on record yet. Choose <b>Check now</b> to read the last three months.</div>`;
+  return reader + `<table><tr><th>Year</th><th>Orders</th><th>Items</th><th>After refunds</th><th></th></tr>
+    ${years.map(y => `<tr><td>${y.year}</td><td>${y.count}</td><td>${y.items}</td><td>${money(y.total)}</td>
+      <td><a href="/receipts?account=${encodeURIComponent(a.id)}&year=${y.year}" data-nav>See orders</a></td></tr>`).join("")}</table>`;
+}
+
+// ---- Receipts
+let rcpt = { year: null, month: "", account: "", q: "", fromUrl: "" };
+const monthName = m => new Date(2000, m - 1, 1).toLocaleDateString(undefined, { month: "long" });
+function openReceipt(id) {
+  window.open(`/api/receipts/${encodeURIComponent(id)}/file?key=${encodeURIComponent(KEY)}`, `sd-rcpt-${id}`);
+}
+function setRcpt(k, v) { rcpt[k] = v; render(); }
+
+async function renderReceipts() {
+  const d = await api("/receipts");
+  const params = new URLSearchParams(location.search);
+  // A link from an account (?account=&year=) sets the filters once.
+  if (params.toString() && rcpt.fromUrl !== params.toString()) {
+    rcpt.fromUrl = params.toString();
+    if (params.get("account")) rcpt.account = params.get("account");
+    if (params.get("year")) rcpt.year = +params.get("year");
+    rcpt.month = "";
+  }
+  if (!d.accounts.length && !d.orders.length)
+    return `<div class="empty" style="text-align:left"><b>No receipt accounts yet.</b>
+      <p style="margin:8px 0 0">Add one on the Settings page: <b>Add account</b>, site <i>Amazon (order receipts)</i>. SD then reads Your Orders once a day and saves each order's invoice as a PDF, with its items, charges and refunds.</p></div>`;
+  const thisYear = new Date().getFullYear();
+  const years = [...new Set([thisYear, ...d.orders.map(o => +String(o.date).slice(0, 4))])].sort((p, q) => q - p);
+  if (rcpt.year == null) rcpt.year = years[0];
+  const accounts = d.accounts.length ? d.accounts : [...new Map(d.orders.map(o => [o.accountId, { id: o.accountId, name: o.account }])).values()];
+  if (rcpt.account && !accounts.some(a => a.id === rcpt.account)) rcpt.account = "";
+  const shown = d.orders.filter(o => (!rcpt.account || o.accountId === rcpt.account)
+    && (!+rcpt.year || +String(o.date).slice(0, 4) === +rcpt.year)
+    && (!rcpt.month || +String(o.date).slice(5, 7) === +rcpt.month));
+
+  const sel = (k, label, opts) => `<select onchange="setRcpt('${k}',this.value)" aria-label="${label}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(rcpt[k] ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const q = new URLSearchParams({ key: KEY });
+  if (+rcpt.year) q.set("year", rcpt.year);
+  if (rcpt.month) q.set("month", rcpt.month);
+  if (rcpt.account) q.set("account", rcpt.account);
+  const bar = `<div class="rbar">
+      ${sel("year", "Year", [...years.map(y => [y, y]), [0, "All years"]])}
+      ${sel("month", "Month", [["", "All months"], ...Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1)])])}
+      ${accounts.length > 1 ? sel("account", "Account", [["", "All accounts"], ...accounts.map(a => [a.id, a.name])]) : ""}
+      <input type="search" id="rcptSearch" placeholder="Search items, sellers, order numbers" aria-label="Search items, sellers and order numbers" value="${esc(rcpt.q)}" autocomplete="off">
+      <div class="push"><a class="button" href="/api/receipts/export.csv?${q}" download title="One row per item, with its share of tax, shipping, discounts and refunds">Export CSV</a></div>
+    </div>`;
+
+  const year = +rcpt.year;
+  const sources = d.accounts.map(a => {
+    const busy = a.running ? "disabled" : "";
+    return `<div class="rsource"><b>${esc(a.name)}</b>
+      <button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">${a.running === "check" ? "Checking…" : "Check now"}</button>
+      ${year ? `<button ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',${year},this)" title="Reads every order of ${year} from the site">${a.running === "fill" ? "Reading…" : `Read all ${year} orders`}</button>` : ""}
+      <a href="/accounts/${encodeURIComponent(a.id)}" data-nav class="small">Account</a>
+      ${a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}</div>`;
+  }).join("");
+
+  const sum = f => shown.reduce((n, o) => n + f(o), 0);
+  const itemCount = sum(o => o.items.length), refunded = sum(o => o.refunded);
+  const totals = `<div class="rtotals">
+      <span><b>${shown.length}</b> order${shown.length === 1 ? "" : "s"}</span>
+      <span><b>${itemCount}</b> item${itemCount === 1 ? "" : "s"}</span>
+      <span><b>${money(sum(o => o.total - o.refunded))}</b> after refunds</span>
+      ${refunded ? `<span class="muted">${money(refunded)} refunded</span>` : ""}
+    </div>`;
+  const period = `${rcpt.month ? monthName(+rcpt.month) + " " : ""}${year || "any year"}`;
+  const list = shown.length ? shown.map(orderHtml).join("") + `<div class="empty" id="rcptNoMatch" hidden>No orders match your search.</div>`
+    : `<div class="empty">No orders for ${esc(period)}.${year && year < thisYear ? ` Choose <b>Read all ${year} orders</b> to read them from the site.` : ""}</div>`;
+  return sources + bar + totals + list;
+}
+
+function orderHtml(o) {
+  const words = [o.orderNumber, o.card, o.job, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
+  const status = { open: ["s-expiring-soon", "not charged yet"], cancelled: ["muted", "cancelled"], refunded: ["muted", "refunded"] }[o.status];
+  const breakdown = i => [`${i.quantity} × ${money(i.unitPrice)}`, i.tax ? `tax ${money(i.tax)}` : "", i.shipping ? `shipping ${money(i.shipping)}` : "",
+    i.discount ? `discount −${money(i.discount)}` : "", i.refunded ? `refunded −${money(i.refunded)}` : ""].filter(Boolean).join(", ");
+  const items = o.items.length ? `<table>${o.items.map(i => `<tr>
+      <td>${esc(i.title)}${i.seller ? `<div class="sub">Sold by ${esc(i.seller)}</div>` : ""}</td>
+      <td class="muted">${i.quantity > 1 ? `×${i.quantity}` : ""}</td>
+      <td class="amt" title="${esc(breakdown(i))}">${money(i.amount)}</td></tr>`).join("")}</table>`
+    : `<div class="sub">No items read.</div>`;
+  const foot = [o.subtotal ? `Items ${money(o.subtotal)}` : "", o.shipping ? `shipping ${money(o.shipping)}` : "", o.discount ? `discounts −${money(o.discount)}` : "",
+    o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
+    (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
+  return `<div class="order" data-search="${esc(words)}">
+    <div class="ohead"><b>${day(o.date)}</b><span class="num">${esc(o.orderNumber)}</span>
+      ${status ? `<span class="pill ${status[0]}">${status[1]}</span>` : ""}
+      ${o.card ? `<span class="sub">${esc(o.card)}</span>` : ""}
+      ${o.job ? `<span class="pill" title="Job or PO name given at checkout">${esc(o.job)}</span>` : ""}
+      ${o.backfilled ? `<span class="pill" title="Read when you asked for a year's orders">older</span>` : ""}
+      <span class="tot">${money(o.total)}</span>
+      ${o.hasFile ? `<button class="linkbtn" onclick="openReceipt('${esc(o.id)}')">Open</button>` : ""}</div>
+    ${items}
+    ${foot ? `<div class="ofoot">${foot}</div>` : ""}
+  </div>`;
+}
+
+function applyRcptSearch() {
+  const q = rcpt.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  let any = false;
+  for (const el of document.querySelectorAll(".order[data-search]")) {
+    const hit = q.every(w => el.dataset.search.includes(w));
+    el.style.display = hit ? "" : "none";
+    any ||= hit;
+  }
+  const none = $("#rcptNoMatch");
+  if (none) none.hidden = !q.length || any;
+}
+document.addEventListener("input", e => { if (e.target.id === "rcptSearch") { rcpt.q = e.target.value; applyRcptSearch(); } });
 
 async function renderReview() {
   const [items, recent] = await Promise.all([api("/review"), api("/review/recent")]);
@@ -1199,16 +1353,16 @@ async function render() {
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === p || (p.startsWith("/accounts") && a.getAttribute("href") === "/")));
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
-      : p === "/review" ? await renderReview() : p === "/issues" ? await renderIssues() : p === "/settings" ? await renderSettings() : await renderDashboard();
-    const focused = document.activeElement?.id === "dashSearch" ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+      : p === "/review" ? await renderReview() : p === "/receipts" ? await renderReceipts() : p === "/issues" ? await renderIssues() : p === "/settings" ? await renderSettings() : await renderDashboard();
+    const searchBox = ["dashSearch", "rcptSearch"].includes(document.activeElement?.id) ? document.activeElement.id : null;
+    const focused = searchBox ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     $("#main").innerHTML = html;
     markPending();
     if (p === "/settings") { folderParent = null; applyFilter(); }
     $("#main").classList.remove("searching");
-    if ($("#dashSearch")) {
-      applyDashSearch();
-      if (focused) { const box = $("#dashSearch"); box.focus(); box.setSelectionRange(...focused); }
-    }
+    if ($("#dashSearch")) applyDashSearch();
+    if ($("#rcptSearch")) applyRcptSearch();
+    if (focused && $("#" + searchBox)) { const box = $("#" + searchBox); box.focus(); box.setSelectionRange(...focused); }
   } catch (e) { $("#main").innerHTML = `<div class="issue"><b>Couldn't load</b>${esc(e.message)}</div>`; }
   refreshBadges();
   // The settings page isn't refreshed on a timer, so it never wipes what you're typing.

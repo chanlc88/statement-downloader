@@ -101,6 +101,8 @@ public static partial class FileNameTemplate
         return s.Replace("{year}", date.Year.ToString("D4"))
                 .Replace("{month}", date.Month.ToString("D2"))
                 .Replace("{statement}", Sanitize(statement ?? "unknown"))
+                // A receipt's number is its order number.
+                .Replace("{order}", Sanitize(statement ?? "unknown"))
                 .Replace("{kind}", account.KindWord)
                 .Replace("{account}", account.Id);
     }
