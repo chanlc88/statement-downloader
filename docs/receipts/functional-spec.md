@@ -1,6 +1,6 @@
 # Receipts — Functional Specification
 
-Status: draft proposal · Last updated: 2026-11-28 · See also [architecture.md](architecture.md),
+Status: Phase 1 (capture) built, not yet run against the live site; phases 2–3 proposed · Last updated: 2026-11-28 · See also [architecture.md](architecture.md),
 the main [functional spec](../functional-spec.md)
 
 ## 1. Purpose
@@ -41,7 +41,7 @@ passed on to your accounting.
 
 | Term | Meaning |
 |---|---|
-| **Receipt account** | An account with `kind: receipts` (§3.1). It signs in like any other account, but finds orders instead of statements. |
+| **Receipt account** | An account with `kind: receipt` (§3.1). It signs in like any other account, but finds orders instead of statements. |
 | **Order** | One purchase: order number, date, total, payment card, invoice PDF, items, charges and refunds. |
 | **Item** | One line of an order: title, seller, quantity, price, and its share of tax and shipping (§6.4). This is what gets classified. |
 | **Classification** | Purpose (`business` / `personal`), entity (e.g. "My Rental LLC") and category (e.g. "Repairs"). Personal items need only the purpose. |
@@ -61,20 +61,20 @@ with these differences:
 
 | Field | Receipts |
 |---|---|
-| `kind` | `receipts`. |
+| `kind` | `receipt`. |
 | `site` | A site that supports receipts, e.g. `amazon`. |
 | `folder` | As before. Tokens: `{year}`, `{month}`, `{account}`. |
-| `fileName` | Must contain `{date:…}` and `{order}` (the order number). Several orders can share a date, so the order number keeps file names unique. |
-| `schedule` | Default `{ every: 1d }`. Receipts have no billing cycle to learn, so `auto` isn't used. |
+| `fileName` | Must contain `{date:…}`, and should contain `{order}` (the order number). Several orders can share a date, so the order number keeps file names unique. |
+| `schedule` | Leave it as `auto` (or out): a receipt account is checked once a day, since orders have no cycle to learn. `{ every: … }` sets another interval. |
 | `review` | Not used. Classification review (§6) replaces it. |
-| `actions` | Run once per **confirmed order** (§8), not per downloaded PDF. |
+| `actions` | Run once per **confirmed order** (§8), not per downloaded PDF. Phase 3: until then, receipt accounts run no actions. |
 
 ```yaml
 accounts:
   - id: amazon
     name: Amazon
     site: amazon
-    kind: receipts
+    kind: receipt
     credential: bitwarden:00000000-0000-0000-0000-000000000000
     folder: "Receipts/Amazon/{year}"
     fileName: "{date:yyyy-MM-dd}-Amazon-{order}.pdf"
@@ -368,7 +368,7 @@ Receipt notifications go to the receipt account's group.
 
 | Phase | Scope |
 |---|---|
-| **1. Capture** | Amazon receipt account, order and item records, invoice PDFs, re-reads and refunds, backfill, Receipts tab with read-only lists, CSV export of everything. |
+| **1. Capture** (built) | Amazon receipt account, order and item records, invoice PDFs, re-reads and refunds, backfill, Receipts tab with read-only lists, CSV export of everything. See §14. |
 | **2. Classify** | Item states, rules, the categorizer contract and Claude sample, review actions, Make this a rule, notifications. |
 | **3. Hand-off** | Actions on confirmed orders, the new tokens, changed-after-hand-off handling. |
 | Later | Matching orders to card-statement transactions SD already downloads. More stores. Receipts read from order-confirmation emails. |
@@ -382,3 +382,29 @@ Receipt notifications go to the receipt account's group.
 3. **Personal items.** Should personal items have categories too (e.g. household, gifts), or only
    the purpose?
 4. **Auto-confirm.** Is confirming items a rule matched, without review, the right default?
+
+## 14. Phase 1 as built
+
+- **Account.** `site: amazon`, `kind: receipt`. Amazon appears under **Add account** on the Settings
+  page and in `accounts add`, like recipe sites.
+- **Check.** Once a day, Your Orders filtered to the last three months
+  (`/your-orders/orders?timeFilter=months-3`), page by page, until a page has nothing new or
+  changed and every order on it is older than 60 days. A backfill (`fill amazon --year 2025`, or
+  **Read orders** on the account page, or **Read all 2025 orders** on the Receipts tab) reads every
+  page of `timeFilter=year-2025`.
+- **Invoices.** Each new or changed order's printable invoice
+  (`/gp/css/summary/print.html?orderID=…`) is read for items, totals, card, charges and refunds,
+  and saved as a PDF. At most 200 invoices per run, 2 seconds apart. A long backfill carries on
+  at the next check. An invoice that can't be read is saved to diagnostics and tried next time.
+- **Cancelled orders** with no charge are recorded from the list, with no invoice.
+- **Notifications.** One info notification per check that found new orders ("3 new orders from
+  Amazon"), none for a backfill.
+- **Receipts tab.** Orders by year and month, an account filter when there's more than one, a
+  search over items, sellers and order numbers, totals, **Export CSV**, and **Check now** /
+  **Read all <year> orders**. Each order shows its items with their allocated amounts, its status
+  (not charged yet, cancelled, refunded), card, charges and **Open** for the PDF.
+- **Commands.** `receipts list [--account] [--year] [--month] [--json]` and
+  `receipts export [...] [--out file.csv]`.
+- **Not yet verified live.** The parsers follow Amazon's pages as they're known to look, but have
+  only been tested on made-up samples. The first real run should be
+  `assist amazon --capture`, which saves each page visited to diagnostics for checking.

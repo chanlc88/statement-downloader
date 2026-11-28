@@ -7,7 +7,8 @@ using YamlDotNet.Serialization.NamingConventions;
 
 namespace StatementDownloader.Core;
 
-public enum DocumentKind { Bill, Invoice, Statement }
+/// <summary>What an account downloads. <see cref="Receipt"/> accounts record orders (with their items) instead of periodic documents.</summary>
+public enum DocumentKind { Bill, Invoice, Statement, Receipt }
 
 public sealed class AppConfig
 {

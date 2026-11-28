@@ -129,6 +129,12 @@ public static class SchedulePlanner
         bool FullDue(TimeSpan gap) => state.LastFullCheckUtc is not { } last || now - last >= gap - TimeSpan.FromMinutes(5);
         DateTimeOffset StartOf(DateOnly d) => new(d.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(d.ToDateTime(TimeOnly.MinValue)));
 
+        // Orders don't come in cycles: with no schedule set, a receipt account is checked once a day.
+        if (account.Kind == DocumentKind.Receipt && account.Schedule.Mode == ScheduleMode.Auto)
+            return FullDue(TimeSpan.FromDays(1))
+                ? new(PlannedRun.FullCheck, SchedulePhase.Interval, "receipts: daily check")
+                : new(PlannedRun.None, SchedulePhase.Interval, "receipts: checked today");
+
         switch (account.Schedule.Mode)
         {
             case ScheduleMode.Interval:

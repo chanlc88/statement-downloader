@@ -32,7 +32,12 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
     /// <summary>Fills the sign-in form and, unless <paramref name="submit"/> is false, sends it.</summary>
     protected abstract Task SubmitSignInAsync(IPage page, SiteCredential credential, CancellationToken ct, bool submit = true);
     /// <summary>The documents downloaded, and the oldest date the site's list showed.</summary>
-    protected sealed record DocumentListing(IReadOnlyList<FoundDocument> Documents, DateOnly? OldestListed);
+    protected sealed record DocumentListing(IReadOnlyList<FoundDocument> Documents, DateOnly? OldestListed)
+    {
+        /// <summary>Receipt sites: the orders read, and how many listed ones are left for next time.</summary>
+        public IReadOnlyList<FoundOrder> Orders { get; init; } = [];
+        public int OrdersLeft { get; init; }
+    }
     protected abstract Task<DocumentListing> DownloadNewDocumentsAsync(IPage page, IBrowserContext browser, SiteContext ctx, CancellationToken ct);
 
     /// <summary>The site refuses unattended browsers; only visit it in a visible window with the person present.</summary>
@@ -103,7 +108,7 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
         try
         {
             var listing = await DownloadNewDocumentsAsync(page, browser, ctx, ct);
-            return new SiteResult { SignedIn = true, RememberedUntilUtc = remembered, Documents = listing.Documents, OldestListed = listing.OldestListed };
+            return new SiteResult { SignedIn = true, RememberedUntilUtc = remembered, Documents = listing.Documents, OldestListed = listing.OldestListed, Orders = listing.Orders, OrdersLeft = listing.OrdersLeft };
         }
         catch (Exception ex) when (ex is SiteLayoutException or PlaywrightException or TimeoutException)
         {

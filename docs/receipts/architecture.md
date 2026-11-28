@@ -1,6 +1,6 @@
 # Receipts — Architecture
 
-Status: draft proposal · Last updated: 2026-11-28 · See also [functional-spec.md](functional-spec.md),
+Status: Phase 1 built (see §11); classification and actions proposed · Last updated: 2026-11-28 · See also [functional-spec.md](functional-spec.md),
 the main [architecture](../architecture.md)
 
 ## 1. Overview
@@ -253,3 +253,34 @@ existing summary endpoint.
   sleeps past the timeout.
 - **Workflow:** a fake `ISiteFetcher` returning orders → filed → rules → fake categorizer → person
   accept → action runs once → re-read with a refund → `ChangedAfterConfirm`.
+
+## 11. Phase 1 as built
+
+Where the code differs from the design above:
+
+- **Types.** `Core/Receipts.cs` holds `OrderRecord`, `OrderItem` (named `ItemRecord` above),
+  `FoundOrder`, `FoundItem`, `KnownOrder`, `Charge`, `Refund`, `Receipts.NeedsReread`,
+  `Allocation`, `JsonReceiptStore`, `ReceiptRecorder` (the filer and merge, `ReceiptFiler` above)
+  and `ReceiptCsv`. Items carry `Tax`, `Shipping`, `Discount` and `Refunded` shares, and `Amount`
+  is computed from them. `Classification` and `Suggestion` aren't there yet (phase 2). `ItemState`
+  is, and every item starts `New`.
+- **Kind.** `DocumentKind.Receipt` (`kind: receipt`), so messages say "receipts".
+  `SchedulePlanner.Decide` checks a receipt account with an `auto` schedule once a day.
+- **Contract.** `SiteContext.KnownOrders`, `SiteResult.Orders` and `SiteResult.OrdersLeft`.
+  `PlaywrightSiteFetcher.DocumentListing` carries orders out of `DownloadNewDocumentsAsync`.
+  `AccountRunner` takes an optional `IReceiptStore` and hands receipt accounts' results to
+  `RecordOrdersAsync`. `TickRunner.FillGapsAsync` sends receipt accounts to `FillOrdersAsync`,
+  which asks for one calendar year as a `Backfill` range.
+- **Amazon.** `Sites/Amazon/AmazonParsers.cs` (pure: `ParseCard`, `Signature`, `ParseInvoice`,
+  `ParseItems`, `ParseTransactions`, reading rendered page text rather than markup) and
+  `AmazonSiteFetcher` (registered in `SiteRegistry.CodeSites`). The PDF is printed from the
+  invoice page. In a visible window, which can't print, the page's HTML is printed by a headless
+  browser instead.
+- **Settings.** `IDescribedSite` / `SiteDescription` let code sites appear in **Add account**
+  next to recipes.
+- **UI and API.** `/receipts` page. `GET /api/receipts`, `/api/receipts/{id}/file` and
+  `/api/receipts/export.csv` (key in the query string, like document files). Account views gain
+  `orderCount` and `lastOrder`, and `/api/accounts/{id}` gains orders by year.
+- **Tests.** `ReceiptTests.cs`: allocation, re-read rules, status, CSV, Amazon parsers on
+  made-up text, the daily schedule, `{order}` file names, and the flow through the real runner
+  (new order, a re-read with a refund keeping the superseded PDF, a year backfill).

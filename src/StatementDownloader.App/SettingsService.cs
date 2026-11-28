@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using StatementDownloader.Core;
+using StatementDownloader.Sites;
 using StatementDownloader.Sites.Recipes;
 
 namespace StatementDownloader.App;
@@ -36,7 +37,7 @@ public static class SettingsService
         try
         {
             if (string.IsNullOrWhiteSpace(n.Name)) throw new SettingsProblem("Give the account a name.");
-            if (s.Sites.GetValueOrDefault(n.Site ?? "") is not RecipeSiteFetcher site)
+            if (s.Sites.GetValueOrDefault(n.Site ?? "") is not IDescribedSite { Description: var site })
                 throw new SettingsProblem($"Choose a site. Known sites: {string.Join(", ", s.Sites.Keys.Order(StringComparer.OrdinalIgnoreCase))}.");
             var credential = (n.Credential ?? "").Trim();
             if (credential.Length == 0) throw new SettingsProblem("Enter the login: a Bitwarden secret id, or a reference such as keychain:name.");
@@ -44,11 +45,11 @@ public static class SettingsService
             var folder = CleanFolder(n.Folder ?? "");
             var fileName = (n.FileName ?? "").Trim();
             if ((AccountLocation.FolderProblem(folder) ?? AccountLocation.FileNameProblem(fileName)) is { } problem) throw new SettingsProblem(problem);
-            var unknown = (n.Options ?? []).Keys.Where(k => !site.Recipe.Options.ContainsKey(k)
-                && !(k == ParseRecipe.FormerAccounts && site.Recipe.Parse.AccountOption is not null)).ToList();
+            var unknown = (n.Options ?? []).Keys.Where(k => !site.Options.ContainsKey(k)
+                && !(k == ParseRecipe.FormerAccounts && site.AcceptsFormerAccounts)).ToList();
             if (unknown.Count > 0)
-                throw new SettingsProblem($"{site.Recipe.Name} has no option {string.Join(", ", unknown)}." +
-                    (site.Recipe.Options.Count > 0 ? $" Its options: {string.Join(", ", site.Recipe.Options.Keys)}." : " It takes no options."));
+                throw new SettingsProblem($"{site.Name} has no option {string.Join(", ", unknown)}." +
+                    (site.Options.Count > 0 ? $" Its options: {string.Join(", ", site.Options.Keys)}." : " It takes no options."));
             try { await s.Secrets.GetCredentialAsync(credential, ct); }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -56,7 +57,7 @@ public static class SettingsService
             }
 
             var slug = Regex.Replace(n.Name.Trim().ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
-            if (slug.Length == 0) slug = site.SiteId;
+            if (slug.Length == 0) slug = site.Id;
             var id = slug;
             for (var i = 2; s.Config.Accounts.Any(a => a.Id == id); i++) id = $"{slug}-{i}";
 
@@ -66,8 +67,8 @@ public static class SettingsService
             var entries = new List<(string, string)> { ("id", id), ("name", q(n.Name.Trim())) };
             if (!string.IsNullOrWhiteSpace(n.Group)) entries.Add(("group", q(n.Group.Trim())));
             if (tags.Count > 0) entries.Add(("tags", "[" + string.Join(", ", tags.Select(q)) + "]"));
-            entries.Add(("site", site.SiteId));
-            entries.Add(("kind", site.Recipe.Kind));
+            entries.Add(("site", site.Id));
+            entries.Add(("kind", site.Kind));
             if (options.Count > 0) entries.Add(("siteOptions", "{ " + string.Join(", ", options.Select(kv => $"{kv.Key}: {q(kv.Value)}")) + " }"));
             entries.Add(("credential", credential));
             entries.Add(("folder", q(folder)));
@@ -221,10 +222,10 @@ public static class SettingsService
 
     /// <summary>The sites accounts can be added for, with what each needs.</summary>
     public static IEnumerable<object> SitesView(IEnumerable<StatementDownloader.Core.ISiteFetcher> sites) => sites
-        .Select(x => (x as RecipeSiteFetcher)?.Recipe)
-        .OfType<SiteRecipe>()
+        .Select(x => (x as IDescribedSite)?.Description)
+        .OfType<SiteDescription>()
         .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
-        .Select(r => new { r.Id, r.Name, r.Kind, r.Website, r.Notes, options = r.Options, signIn = r.SignIn.YourBrowser || r.SignIn.Attended ? "window" : "background" });
+        .Select(r => new { r.Id, r.Name, r.Kind, r.Website, r.Notes, options = r.Options, signIn = r.SignIn });
 
     /// <summary>Where a document would be saved with these settings, or what's wrong with them.</summary>
     public static async Task<object> PreviewAsync(AppServices s, string account, string? folder, string? fileName, string? root, CancellationToken ct = default)

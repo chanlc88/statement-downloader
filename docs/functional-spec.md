@@ -468,6 +468,7 @@ A local web UI at `http://localhost:5187` (localhost only):
 | `statement-downloader test-notify` | Send a test to every channel (and to each group's addresses). |
 | `statement-downloader accounts list\|add\|set\|preview` | The Settings page's account edits, with JSON output and `--dry-run`. |
 | `statement-downloader settings show\|set\|folders\|check\|init` | The rest of Settings (base folder, notifications, groups). `init` writes a starter config. |
+| `statement-downloader receipts list\|export` | Orders on record from receipt accounts, or the same as CSV, one row per item ([receipts](receipts/functional-spec.md#14-phase-1-as-built)). |
 | `statement-downloader agent-guide [--write]` | Print the guide for an AI agent setting the app up, or write it as `AGENTS.md` next to the config. |
 
 All commands accept `--config <path>` and `--data <folder>` (use a separate data folder for testing).
@@ -490,6 +491,7 @@ Each is a recipe in [`sites/`](../sites/). The recipe's `notes` say what to put 
 | `scana-energy` | SCANA Energy (GA natural gas) | bill | Background |
 | `republic-services` | Republic Services (waste and recycling) | bill | Your browser, unattended once remembered |
 | `westfield` | Westfield Insurance (policy bills) | bill | Background, emailed code |
+| `amazon` | Amazon.com order receipts (code site, see [receipts](receipts/functional-spec.md)) | receipt | Background, after a first assisted sign-in |
 
 Your own recipes go in a `sites` folder next to the config (`statement-downloader sites` shows
 where). A recipe there replaces a built-in recipe with the same id.
@@ -502,6 +504,7 @@ verification or bot-protection measures; it asks a person.
 
 ## 13. Planned
 
-- **Receipts**: per-order receipts (Amazon first), with each item classified as business or
+- **Receipts**: per-order receipts (Amazon first). Phase 1, capturing orders with their items,
+  invoices, charges and refunds, is built, with a **Receipts** tab and CSV export. Next, each item is classified as business or
   personal and by category. Suggestions come from your rules and an optional AI command. See
   [receipts/functional-spec.md](receipts/functional-spec.md).

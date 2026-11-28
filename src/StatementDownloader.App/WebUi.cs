@@ -48,7 +48,7 @@ public static class WebUi
         var html = LoadIndex().Replace("__UI_KEY__", services.UiKey);
 
         // Pages: one client-side app for every route.
-        foreach (var route in new[] { "/", "/accounts/{id}", "/review", "/issues", "/settings" })
+        foreach (var route in new[] { "/", "/accounts/{id}", "/review", "/receipts", "/issues", "/settings" })
             app.MapGet(route, () => Results.Content(html, "text/html; charset=utf-8"));
 
         var api = app.MapGroup("/api");
@@ -57,9 +57,10 @@ public static class WebUi
             var statuses = await s.Ticks.GetStatusAsync(ct);
             var events = await s.Auth.GetEventsAsync(null, ct);
             var docs = await s.Documents.GetAsync(null, ct);
+            var orders = await s.Receipts.GetAsync(null, ct);
             var views = new List<object>();
             foreach (var st in statuses)
-                views.Add(AccountView(st, runs, s, events, docs, await s.Schedule.GetAsync(st.Account.Id, ct)));
+                views.Add(AccountView(st, runs, s, events, docs, await s.Schedule.GetAsync(st.Account.Id, ct), orders));
             return Results.Ok(new
             {
                 machine = Environment.MachineName,
@@ -80,9 +81,12 @@ public static class WebUi
             // Many periods without one, and nobody has said why: perhaps the site skips quiet months.
             var regular = gaps is null ? 0 : gaps.Slots.Count(x => x.Mark is GapMark.None or GapMark.NotOnline);
             var suggestQuiet = !quiet && sched.QuietMonths is null && regular >= 6 && regular * 3 >= regular + docs.Count;
+            var orders = st.Account.Kind == DocumentKind.Receipt ? await s.Receipts.GetAsync(id, ct) : [];
             return Results.Ok(new
             {
-                account = AccountView(st, runs, s, events, docs, sched),
+                account = AccountView(st, runs, s, events, docs, sched, orders),
+                orders = orders.GroupBy(o => o.OrderDate.Year).OrderByDescending(g => g.Key)
+                    .Select(g => new { year = g.Key, count = g.Count(), total = g.Sum(o => o.Total - o.RefundTotal), items = g.Sum(o => o.Items.Count) }),
                 documents = docs.OrderByDescending(d => d.DocumentDate).Select(d => new { d.Id, date = d.DocumentDate, d.StatementNumber, d.Amount, d.Path, d.Imported, d.Backfilled, d.ActionsRequested, d.FirstSeenUtc, review = d.Review, actions = d.Actions }),
                 gaps = new
                 {
@@ -119,6 +123,44 @@ public static class WebUi
                 recent = data.Log.AsEnumerable().Reverse().Take(100),
                 held = data.Held,
             });
+        });
+
+        // Receipts: every order with its items (a few hundred a year, so the page filters them itself).
+        api.MapGet("/receipts", async (AppServices s, RunTracker runs, CancellationToken ct) =>
+        {
+            var names = s.Config.Accounts.ToDictionary(a => a.Id, a => a.DisplayName);
+            var orders = await s.Receipts.GetAsync(null, ct);
+            return Results.Ok(new
+            {
+                accounts = s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt)
+                    .Select(a => new { a.Id, name = a.DisplayName, running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null, lastRun = runs.LastReports.TryGetValue(a.Id, out var rep) ? rep.Summary : null }),
+                orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o => new
+                {
+                    o.Id, o.AccountId, account = names.GetValueOrDefault(o.AccountId, o.AccountId), o.OrderNumber, date = o.OrderDate,
+                    o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Status, o.Charges, o.Refunds,
+                    hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
+                    items = o.Items.Select(i => new { i.Id, i.Title, i.Seller, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount, i.State }),
+                }),
+            });
+        });
+
+        // An order's invoice PDF. Like documents, opened in a new tab, so the key is in the query string.
+        api.MapGet("/receipts/{id}/file", async (string id, string? key, AppServices s, CancellationToken ct) =>
+        {
+            if (key != s.UiKey) return Results.StatusCode(403);
+            var order = (await s.Receipts.GetAsync(null, ct)).FirstOrDefault(o => o.Id == id);
+            if (order?.Path is not { } p || !File.Exists(p)) return Results.NotFound("The file isn't there any more.");
+            return Results.File(Path.GetFullPath(p), "application/pdf", enableRangeProcessing: true);
+        });
+
+        // The orders shown (an account, a year, a month), one row per item, as a spreadsheet.
+        api.MapGet("/receipts/export.csv", async (string? key, string? account, int? year, int? month, AppServices s, CancellationToken ct) =>
+        {
+            if (key != s.UiKey) return Results.StatusCode(403);
+            var names = s.Config.Accounts.ToDictionary(a => a.Id, a => a.DisplayName);
+            var orders = ReceiptFilter.Apply(await s.Receipts.GetAsync(null, ct), account, year, month);
+            var name = $"receipts{(year is { } y ? $"-{y}" : "")}{(month is { } m ? $"-{m:00}" : "")}.csv";
+            return Results.File(System.Text.Encoding.UTF8.GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(ReceiptCsv.Write(orders, id => names.GetValueOrDefault(id, id)))).ToArray(), "text/csv", name);
         });
 
         api.MapGet("/review", async (AppServices s, CancellationToken ct) =>
@@ -371,16 +413,20 @@ public static class WebUi
     }
 
     private static object AccountView(AccountStatus st, RunTracker runs, AppServices s, IReadOnlyList<AuthEvent> events,
-        IReadOnlyList<DocumentRecord> docs, ScheduleState schedule)
+        IReadOnlyList<DocumentRecord> docs, ScheduleState schedule, IReadOnlyList<OrderRecord>? orders = null)
     {
         var a = st.Account;
         var config = s.Config;
         var mine = docs.Where(d => d.AccountId == a.Id).ToList();
+        var myOrders = (orders ?? []).Where(o => o.AccountId == a.Id).ToList();
         var weekAgo = DateTimeOffset.UtcNow.AddDays(-7);
+        var lastOrder = myOrders.MaxBy(o => (o.OrderDate, o.FirstSeenUtc));
         return new
         {
             pendingReview = mine.Count(d => d.Review == ReviewState.Pending),
-            newThisWeek = mine.Count(d => !d.Imported && !d.Backfilled && d.FirstSeenUtc >= weekAgo),
+            newThisWeek = mine.Count(d => !d.Imported && !d.Backfilled && d.FirstSeenUtc >= weekAgo) + myOrders.Count(o => !o.Backfilled && o.FirstSeenUtc >= weekAgo),
+            orderCount = a.Kind == DocumentKind.Receipt ? myOrders.Count : (int?)null,
+            lastOrder = lastOrder is { } lo ? new { lo.Id, date = lo.OrderDate, lo.Total, lo.OrderNumber, lo.FirstSeenUtc, hasFile = lo.Path is not null } : null,
             missing = GapFinder.Find(mine.Select(d => d.DocumentDate), schedule.ExpectFrom, schedule.GapMarks, s.Ticks.QuietMonths(st.Account, schedule))?.MissingCount ?? 0,
             lastCheckedUtc = schedule.LastFullCheckUtc,
             signIn = SignInMode(st, s, events),
@@ -412,4 +458,13 @@ public static class WebUi
             ?? throw new InvalidOperationException("UI resource missing.");
         return new StreamReader(stream).ReadToEnd();
     }
+}
+
+/// <summary>Picks the orders for an account, year and month (any of them may be left out).</summary>
+public static class ReceiptFilter
+{
+    public static IEnumerable<OrderRecord> Apply(IEnumerable<OrderRecord> orders, string? account, int? year, int? month) => orders
+        .Where(o => string.IsNullOrWhiteSpace(account) || o.AccountId.Equals(account, StringComparison.OrdinalIgnoreCase))
+        .Where(o => year is null || o.OrderDate.Year == year)
+        .Where(o => month is null || o.OrderDate.Month == month);
 }

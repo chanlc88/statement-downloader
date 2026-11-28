@@ -16,6 +16,7 @@ public sealed class AppServices : IDisposable
     public required ITokenStore Tokens { get; init; }
     public required IReadOnlyDictionary<string, ISiteFetcher> Sites { get; init; }
     public required IDocumentStore Documents { get; init; }
+    public required IReceiptStore Receipts { get; init; }
     public required IAuthStateStore Auth { get; init; }
     public required IScheduleStateStore Schedule { get; init; }
     public required NotificationCenter Notify { get; init; }
@@ -41,12 +42,13 @@ public sealed class AppServices : IDisposable
             .ToDictionary(a => a.Type, StringComparer.OrdinalIgnoreCase);
 
         var documents = new JsonDocumentStore(paths);
+        var receipts = new JsonReceiptStore(paths);
         var auth = new JsonAuthStateStore(paths);
         var schedule = new JsonScheduleStateStore(paths);
         var notify = new NotificationCenter(NotificationChannels.Create(config.Notifications.Channels, secrets, Http),
             config.Notifications, config.Schedule, paths, clock, zone, loggers.CreateLogger<NotificationCenter>(), () => config.Accounts);
         var actionRunner = new ActionRunner(actions, secrets, documents, schedule, notify, links, clock, loggers);
-        var runner = new AccountRunner(config, paths, sites, secrets, auth, documents, schedule, actionRunner, notify, links, clock, loggers);
+        var runner = new AccountRunner(config, paths, sites, secrets, auth, documents, schedule, actionRunner, notify, links, clock, loggers, receipts);
         var ticks = new TickRunner(config, paths, runner, documents, schedule, auth, notify, links, clock, zone, loggers.CreateLogger<TickRunner>());
 
         foreach (var a in config.Accounts.Where(a => !sites.ContainsKey(a.Site)))
@@ -55,7 +57,7 @@ public sealed class AppServices : IDisposable
         return new AppServices
         {
             Config = config, Paths = paths, Loggers = loggers, Secrets = secrets, Tokens = tokens, Sites = sites,
-            Documents = documents, Auth = auth, Schedule = schedule, Notify = notify, Actions = actionRunner, Ticks = ticks,
+            Documents = documents, Receipts = receipts, Auth = auth, Schedule = schedule, Notify = notify, Actions = actionRunner, Ticks = ticks,
             Links = links, UiKey = LoadOrCreateUiKey(paths),
         };
     }

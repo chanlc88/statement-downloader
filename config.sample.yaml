@@ -87,3 +87,12 @@ accounts:
       # Or tell another system about it:
       # - type: webhook
       #   url: https://example.com/hooks/statements
+
+  # Receipts: one record per order, with its items, and each invoice saved as a PDF.
+  # - id: amazon
+  #   name: Amazon
+  #   site: amazon
+  #   kind: receipt
+  #   credential: bitwarden:00000000-0000-0000-0000-000000000000
+  #   folder: "Receipts/Amazon/{year}"
+  #   fileName: "{date:yyyy-MM-dd}-Amazon-{order}.pdf"   # several orders can share a date
