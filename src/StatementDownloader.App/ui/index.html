@@ -64,7 +64,6 @@
   input[type=text]:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .hint { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
   .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
-  .preview.bad { color: var(--bad); font-family: inherit; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip { font-size: var(--fs-small); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
   .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -93,19 +92,14 @@
   .lrow:first-child { border-top: 0; }
   .lrow .lmain { flex: 1; min-width: 0; }
   .lrow .path { font: var(--fs-small) var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lrow.editing { display: block; background: var(--chip); }
-  .lrow.editing .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
   .lrow.saved { animation: flash 1.6s ease-out; }
   @keyframes flash { from { background: color-mix(in srgb, var(--ok) 22%, transparent); } to { background: transparent; } }
   .rowbtns { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
   /* While editing, Save and Cancel stay on screen however long the form is. */
-  .lrow.editing .rowbtns { position: sticky; bottom: 0; z-index: 2; margin: 12px -14px -10px; padding: 10px 14px; background: var(--chip); border-top: 1px solid var(--line); }
   .tokens { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; align-items: center; }
   .tokens button { font: var(--fs-micro) var(--mono); padding: 1px 7px; border-radius: 6px; }
   .tokens .muted { font-size: var(--fs-small); margin-right: 2px; }
   select { font: inherit; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); }
-  #newAcct .site-notes { font-size: var(--fs-small); color: var(--muted); margin-top: 6px; }
-  #newAcct .full { grid-column: 1 / -1; }
   .rowbtns button { white-space: nowrap; }
   label.check { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 12px 0 4px; cursor: pointer; }
   label.check input { width: auto; margin: 0; }
@@ -114,7 +108,6 @@
   .ngroups label.check { margin: 0; font-weight: 400; }
   #notifyCard.off .ngroups { opacity: .55; }
   @media (max-width: 700px) { .ngroups { grid-template-columns: 1fr; } .ngroups .h { display: none; } }
-  @media (max-width: 700px) { .lrow.editing .fields { grid-template-columns: 1fr; } }
   /* Editing an account from the Accounts pages: the Settings editor in a panel on the right. */
   dialog.drawer { margin: 0 0 0 auto; height: 100vh; max-height: none; width: min(560px, 100vw); padding: 0; border: 0; border-left: 1px solid var(--line); background: var(--panel); color: var(--text); box-shadow: -8px 0 30px rgba(0, 0, 0, .18); }
   dialog.drawer[open] { display: flex; flex-direction: column; animation: slide-in .18s ease-out; }
@@ -123,13 +116,23 @@
   .drawer .dhead { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
   .drawer .dhead h2 { font-size: var(--fs-title); font-weight: 600; margin: 0; flex: 1; }
   .drawer .dhead .x { border: 0; background: none; font-size: 1.375rem; line-height: 1; padding: 2px 8px; color: var(--muted); }
-  .drawer .dbody { flex: 1; overflow: auto; }
-  .drawer .lrow.editing { background: var(--panel); padding: 14px 18px; min-height: 100%; display: flex; flex-direction: column; }
-  .drawer .lrow.editing > b, .drawer .lrow.editing > .muted:first-of-type { display: none; }
-  .drawer .lrow.editing .fields { grid-template-columns: 1fr; }
-  .drawer .lrow.editing .preview { margin-bottom: auto; }
-  .drawer .lrow.editing .rowbtns { margin: 12px -18px -14px; padding: 12px 18px; background: var(--panel); }
-  .drawer .more-link { display: block; font-size: var(--fs-small); margin-top: 10px; }
+  .drawer .dbody { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 18px; }
+  .drawer .dhead, .drawer .dfoot { flex: none; }
+  .editor-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+  .drawer .msg { flex: 1 1 100%; max-height: 5em; overflow: auto; }
+  .drawer .msg:empty { display: none; }
+  .drawer .dfoot { padding: 12px 18px; border-top: 1px solid var(--line); }
+  .drawer .dfoot .rowbtns { margin: 0; }
+  .editor-section { padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .editor-section:last-of-type { border-bottom: 0; }
+  .editor-section h3, .settings-section h2 { margin: 0 0 8px; }
+  .settings-section { margin-top: 16px; }
+  .settings-section h2 { font-size: var(--fs-section); scroll-margin-top: 90px; }
+  .settings-links { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+  .editor-section .preview dd { margin: 0; overflow-wrap: anywhere; word-break: normal; }
+  .editor-section .preview dt { font-weight: 600; }
+  .editor-section .preview dt:not(:first-child) { margin-top: 8px; }
+  .drawer [aria-invalid="true"] { border-color: var(--bad); }
 
   /* Accounts overview: a summary, then one compact row per account. */
   .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -303,9 +306,11 @@ function markPending() {
  * button says what's happening until it's done; a failure is shown instead of being lost. With a
  * data-op on the button, the operation runs once however many times or from whichever control it's started.
  */
+function busy(btn) { return !!(btn?.disabled || pending.has(btn?.dataset.op)); }
+
 async function working(btn, label, work) {
   const key = btn?.dataset.op;
-  if (btn?.disabled || (key && pending.has(key))) return;
+  if (busy(btn)) return;
   const group = btn ? [...btn.parentElement.querySelectorAll("button")] : [];
   const html = btn?.innerHTML;
   group.forEach(b => b.disabled = true);
@@ -435,7 +440,7 @@ function moreMenu(a) {
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
     ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
     ${a.kind === "receipt" ? `<a href="/receipts?account=${encodeURIComponent(a.id)}" data-nav>Orders</a>` : ""}
-    <button onclick="editInDrawer('${a.id}')">Edit account<span class="sub">Group, tags, folder, file name and notifications.</span></button>
+    <button onclick="editInDrawer('${a.id}',this)">Edit account<span class="sub">Group, tags, folder, file name and notifications.</span></button>
     <a href="/accounts/${a.id}" data-nav>Details and history</a>
   </div></details>`;
 }
@@ -593,7 +598,7 @@ function accountHead(a) {
       <button class="${signInFirst ? "" : "primary"}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>
       ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
       ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
-      <button onclick="editInDrawer('${a.id}')">Edit account</button>
+      <button onclick="editInDrawer('${a.id}',this)">Edit account</button>
     </div>
   </div>`;
 }
@@ -929,19 +934,21 @@ let settingsData = null, editingId = null, editingRoot = false, settingsFilter =
 
 async function renderSettings() {
   settingsData = await api("/settings");
-  editingId = null; editingRoot = false;
+  editingRoot = false;
   const d = settingsData;
-  return `<div class="card" id="rootCard">${rootHtml()}</div>
-    <div class="card" id="notifyCard" style="margin-top:16px">${notifyHtml()}</div>
-    <div class="toolbar">
-      <input type="search" id="acctFilter" placeholder="Filter by account, group, tag, site or folder" value="${esc(settingsFilter)}" aria-label="Filter accounts">
-      <span class="muted" id="acctCount"></span>
-      <button class="primary" style="margin-left:auto" onclick="addAccount()">Add account</button>
-    </div>
-    <div id="newAcct"></div>
-    <div class="list" id="acctList">${listHtml()}</div>
-    <datalist id="folderSuggest"></datalist>
-    <datalist id="groupSuggest">${(d.groups || []).map(g => `<option value="${esc(g)}">`).join("")}</datalist>
+  return `<nav class="settings-links" aria-label="Settings sections">
+      <a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
+    </nav>
+    <section class="card settings-section" aria-labelledby="storage"><h2 id="storage" tabindex="-1">Storage</h2><div id="rootCard">${rootHtml()}</div></section>
+    <section class="card settings-section" aria-labelledby="notifications"><h2 id="notifications" tabindex="-1">Notifications</h2><div id="notifyCard">${notifyHtml()}</div></section>
+    <section class="settings-section" aria-labelledby="accounts"><h2 id="accounts" tabindex="-1">Accounts</h2>
+      <div class="toolbar">
+        <input type="search" id="acctFilter" placeholder="Filter by account, group, tag, site or folder" value="${esc(settingsFilter)}" aria-label="Filter accounts">
+        <span class="muted" id="acctCount"></span>
+        <button class="primary" style="margin-left:auto" data-op="load:sites" onclick="addAccount(this)">Add account</button>
+      </div>
+      <div class="list" id="acctList">${listHtml()}</div>
+    </section>
     <p class="hint">${TOKENS_HELP} Changes only affect new documents; files already saved stay where they are.</p>
     <p class="hint">Saved to <code>${esc(d.configFile)}</code>. Comments are kept, the previous version is kept as <code>config.yaml.bak</code>, and changes take effect immediately.</p>`;
 }
@@ -957,7 +964,7 @@ function rootHtml() {
     <div class="muted">It can differ on each computer — for example your Google Drive folder on Windows and on a Mac.</div>
     <label for="root">Base folder on this computer</label>
     <input type="text" id="root" class="mono" value="${esc(d.documentsRoot)}" data-original="${esc(d.documentsRoot)}" spellcheck="false">
-    <div class="rowbtns"><button class="primary" onclick="saveRoot(this)">Save</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
+    <div class="rowbtns"><button class="primary" data-op="save:root" onclick="saveRoot(this)">Save</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
 }
 
 /** Notifications: the global switch, and per group who gets emails and whether anything is sent. */
@@ -972,17 +979,18 @@ function notifyHtml() {
       <div><b>${esc(g.name)}</b> <span class="muted small">${g.accounts} account${g.accounts === 1 ? "" : "s"}</span></div>
       <input type="text" data-ngroup="${esc(g.name)}" value="${esc(g.email.join(", "))}" data-original="${esc(g.email.join(", "))}" placeholder="${n.defaultTo ? "uses " + esc(n.defaultTo) : "name@example.com"}" spellcheck="false" autocomplete="off" aria-label="Email addresses for ${esc(g.name)}">
       <label class="check"><input type="checkbox" data-ngroup-on="${esc(g.name)}" ${g.enabled ? "checked" : ""} data-original="${g.enabled}"> Send</label>`).join("");
-  return `<b>Notifications</b> <span class="muted">— every notification (problems, sign-ins, new documents, approvals waiting, reminders) for an account goes to its group's addresses</span>
+  return `<p class="muted">Notifications for an account go to its group's addresses.</p>
     <label class="check"><input type="checkbox" id="n-enabled" ${n.enabled ? "checked" : ""} data-original="${n.enabled}" onchange="$('#notifyCard').classList.toggle('off', !this.checked)"> Send notifications</label>
     <div class="hint">Off sends nothing on any channel. Issues still show under Issues.</div>
     ${n.groups.length ? `<div class="ngroups"><div class="h">Group</div><div class="h">Email to <span style="text-transform:none;font-weight:400">— comma-separated</span></div><div class="h">On</div>${rows}</div>`
       : `<div class="hint">Give accounts a group (Edit an account) to send each group's notifications to its own addresses.</div>`}
     <div class="hint">Accounts with no group${n.ungrouped ? ` (${n.ungrouped})` : ""}, and groups with no addresses, ${fallback}. To stop one account's notifications, edit the account.</div>
     ${emailNote}
-    <div class="rowbtns"><button class="primary" onclick="saveNotify(this)">Save</button><button data-op="test-notify" onclick="testNotify(this)">Send test</button><span class="msg" role="status"></span></div>`;
+    <div class="rowbtns"><button class="primary" data-op="save:notifications" onclick="saveNotify(this)">Save</button><button data-op="test-notify" onclick="testNotify(this)">Send test</button><span class="msg" role="status"></span></div>`;
 }
 
 async function saveNotify(btn) {
+  if (busy(btn)) return;
   const groups = [...document.querySelectorAll("[data-ngroup]")].map(i => ({ name: i.dataset.ngroup,
     email: i.value.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean),
     enabled: document.querySelector(`[data-ngroup-on="${CSS.escape(i.dataset.ngroup)}"]`).checked }));
@@ -1003,76 +1011,73 @@ function listHtml() {
 }
 
 function rowHtml(a) {
-  return `<div class="lmain"><b>${esc(a.name)}</b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
+  return `<div class="lmain"><b><a href="/accounts/${encodeURIComponent(a.id)}" data-nav>${esc(a.name)}</a></b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
       ${(a.sharesSignInWith || []).length ? `<span class="muted small"> · same sign-in as ${esc(a.sharesSignInWith.join(", "))}</span>` : ""}
       <div class="path" title="${esc(a.example)}">${esc(a.relative)}</div></div>
-    <button onclick="editAccount('${esc(a.id)}')">Edit</button>`;
+    <button onclick="editInDrawer('${esc(a.id)}',this)">Edit</button>`;
 }
 
 function editorHtml(a) {
-  return `<b>${esc(a.name)}</b> <span class="muted">${esc(a.site)}</span>
-    <div class="fields">
+  const fileName = a?.fileName || "{date:yyyy-MM-dd}-{account}.pdf";
+  return `${a ? "" : siteFieldsHtml()}
+    <section class="editor-section" aria-labelledby="editor-organization">
+      <h3 id="editor-organization">Organization</h3>
       <div><label for="f-group">Group <span class="muted" style="font-weight:400">— the section it's listed under</span></label>
-        <input type="text" id="f-group" data-field="group" list="groupSuggest" value="${esc(a.group || "")}" data-original="${esc(a.group || "")}" placeholder="e.g. Maple Street Rentals" autocomplete="off"></div>
+        <input type="text" id="f-group" data-field="group" list="groupSuggest" value="${esc(a?.group || "")}" data-original="${esc(a?.group || "")}" placeholder="e.g. Maple Street Rentals" autocomplete="off"></div>
       <div><label for="f-tags">Tags <span class="muted" style="font-weight:400">— comma-separated</span></label>
-        <input type="text" id="f-tags" data-field="tags" value="${esc((a.tags || []).join(", "))}" data-original="${esc((a.tags || []).join(", "))}" placeholder="e.g. utility, gas" autocomplete="off">
-        ${tagPicker(a.tags)}</div>
+        <input type="text" id="f-tags" data-field="tags" value="${esc((a?.tags || []).join(", "))}" data-original="${esc((a?.tags || []).join(", "))}" placeholder="e.g. utility, gas" autocomplete="off">
+        ${tagPicker(a?.tags || [])}</div>
+    </section>
+    <section class="editor-section" aria-labelledby="editor-destination">
+      <h3 id="editor-destination">File destination</h3>
       <div><label for="f-folder">Folder <span class="muted" style="font-weight:400">— inside the base folder</span></label>
-        <input type="text" id="f-folder" class="mono" data-field="folder" list="folderSuggest" value="${esc(a.folder)}" data-original="${esc(a.folder)}" spellcheck="false" autocomplete="off"></div>
+        <input type="text" id="f-folder" class="mono" data-field="folder" list="folderSuggest" value="${esc(a?.folder || "")}" data-original="${esc(a?.folder || "")}" spellcheck="false" autocomplete="off" aria-describedby="folder-error">
+        <div id="folder-error" class="hint s-broken" role="status"></div></div>
       <div><label for="f-file">File name</label>
-        <input type="text" id="f-file" class="mono" data-field="fileName" value="${esc(a.fileName)}" data-original="${esc(a.fileName)}" spellcheck="false"></div>
-      <div class="full" style="grid-column:1/-1">${tokenButtons()}</div>
-      <div class="full" style="grid-column:1/-1"><label for="f-quiet">Statements come</label>
+        <input type="text" id="f-file" class="mono" data-field="fileName" value="${esc(fileName)}" data-original="${esc(fileName)}" spellcheck="false" aria-describedby="file-error">
+        <div id="file-error" class="hint s-broken" role="status"></div></div>
+      <div >${tokenButtons()}</div>
+      <dl class="preview" data-preview ${a ? "" : "hidden"}>
+        <dt>Example</dt><dd class="mono" data-relative>${esc(a?.relative || "")}</dd>
+        <dt>On this computer:</dt><dd class="mono" data-full-path>${esc(a?.example || "")}</dd>
+      </dl>
+      <p class="hint" data-preview-hint ${a ? "hidden" : ""}>Enter a folder to see an example destination.</p>
+    </section>
+    ${a ? `<section class="editor-section" aria-labelledby="editor-schedule">
+      <h3 id="editor-schedule">Schedule and notifications</h3>
+      <div><label for="f-quiet">Statements come</label>
         <select id="f-quiet" data-original="${a.quietMonths ? "on" : "off"}">
           <option value="off" ${a.quietMonths ? "" : "selected"}>Every month${a.quietBySite ? "" : " (the site's usual)"}</option>
           <option value="on" ${a.quietMonths ? "selected" : ""}>Only in months with activity, like American Express${a.quietBySite ? " (the site's usual)" : ""}</option>
         </select>
         <div class="hint">With activity only, a month without a statement isn't counted as missing or late.</div></div>
-      <div class="full" style="grid-column:1/-1"><label class="check"><input type="checkbox" id="f-notify" ${a.notify ? "checked" : ""} data-original="${a.notify}"> Send notifications for this account</label>
-        <div class="hint">They go to its group's addresses (set under Notifications above). Off: nothing is sent for it; problems still show under Issues.</div></div>
-    </div>
-    <div class="preview" data-preview title="${esc(a.example)}">${esc(a.relative)}</div>
-    <div class="rowbtns"><button class="primary" onclick="saveAccount(this)">Save</button><button onclick="cancelEdit()">Cancel</button>
-      <span class="muted">Example: where the latest document on record would be saved.</span><span class="msg" role="status"></span></div>`;
+      <div><label class="check"><input type="checkbox" id="f-notify" ${a.notify ? "checked" : ""} data-original="${a.notify}"> Send notifications for this account</label>
+        <div class="hint">They go to its group's addresses (<a href="/settings#notifications" data-nav>Notification settings</a>). Off: nothing is sent for it; problems still show under Issues.</div></div>
+    </section>` : ""}`;
 }
 
 const NEW = "__new";
 let sites = null;
 
-async function addAccount() {
-  if (!confirmDiscard()) return;
-  closeEditors();
-  sites ??= await api("/sites");
-  editingId = NEW;
-  $("#newAcct").innerHTML = `<div class="list" style="margin-bottom:14px"><div class="lrow editing">${newAccountHtml()}</div></div>`;
-  $("#n-site").focus();
-}
-
-function newAccountHtml() {
-  return `<b>New account</b>
-    <div class="fields">
+function siteFieldsHtml() {
+  return `<section class="editor-section" aria-labelledby="editor-site">
+    <h3 id="editor-site">Site and sign-in</h3>
       <div><label for="n-site">Site</label>
-        <select id="n-site" onchange="siteChosen()"><option value="">Choose…</option>${sites.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></div>
+        <select id="n-site" data-original="" onchange="siteChosen()"><option value="">Choose…</option>${sites.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("")}</select></div>
       <div><label for="n-name">Name <span class="muted" style="font-weight:400">— as you want to see it</span></label>
         <input type="text" id="n-name" data-original="" placeholder="e.g. BofA Personal Checking (1234)" autocomplete="off"></div>
-      <div class="full site-notes" id="n-notes"></div>
-      <div id="n-options" class="full"></div>
-      <div class="full"><label for="n-cred">Login <span class="muted" style="font-weight:400">— the Bitwarden secret id that holds the username and password (or a reference such as keychain:name)</span></label>
+      <div class="hint" id="n-notes"></div>
+      <div id="n-options"></div>
+      <div><label for="n-cred">Login <span class="muted" style="font-weight:400">— the Bitwarden secret id that holds the username and password (or a reference such as keychain:name)</span></label>
         <input type="text" id="n-cred" class="mono" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. 0f8fad5b-d9cb-469f-a165-70867728950e"></div>
-      <div><label for="f-group">Group <span class="muted" style="font-weight:400">— the section it's listed under</span></label>
-        <input type="text" id="f-group" list="groupSuggest" data-original="" autocomplete="off"></div>
-      <div><label for="f-tags">Tags <span class="muted" style="font-weight:400">— comma-separated</span></label>
-        <input type="text" id="f-tags" data-original="" autocomplete="off" placeholder="e.g. bank">${tagPicker([])}</div>
-      <div><label for="f-folder">Folder <span class="muted" style="font-weight:400">— inside the base folder</span></label>
-        <input type="text" id="f-folder" class="mono" list="folderSuggest" data-original="" spellcheck="false" autocomplete="off" placeholder="e.g. BANKING/My Bank/{year}"></div>
-      <div><label for="f-file">File name</label>
-        <input type="text" id="f-file" class="mono" data-original="" spellcheck="false" value="{date:yyyy-MM-dd}-{account}.pdf"></div>
-      <div class="full">${tokenButtons()}</div>
-    </div>
-    <div class="preview" data-preview>Choose a folder to see where documents will be saved.</div>
-    <p class="hint">SD checks the login can be read, adds the account, and records the documents already in its folder so they aren't downloaded again.
-      Then sign in once from the account's page.</p>
-    <div class="rowbtns"><button class="primary" onclick="saveNewAccount(this)">Add account</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
+    <p class="hint">The downloader checks the login and imports documents already in the folder. After adding the account, use Sign in now to connect it.</p>
+  </section>`;
+}
+
+async function addAccount(btn) {
+  const url = shownUrl;
+  const loaded = await working(btn, "Loading…", async () => sites ??= await api("/sites"));
+  if (loaded && shownUrl === url && !drawer.open) showEditor(btn);
 }
 
 /** Shows what the chosen site needs: its notes, and a field per option. */
@@ -1085,22 +1090,30 @@ function siteChosen() {
 }
 
 async function saveNewAccount(btn) {
-  const row = $("#newAcct .lrow");
-  const options = Object.fromEntries([...document.querySelectorAll("#n-options [data-option]")].map(i => [i.dataset.option, i.value]));
-  const body = { name: $("#n-name").value, site: $("#n-site").value, group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean),
-    options, credential: $("#n-cred").value, folder: $("#f-folder").value, fileName: $("#f-file").value };
-  let error = null;
-  const r = await working(btn, "Adding…", async () => {
-    try { return await api("/settings/accounts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); }
-    catch (e) { error = errorText(e); return null; }
+  if (busy(btn)) return;
+  const options = Object.fromEntries([...drawer.querySelectorAll("[data-option]")].map(i => [i.dataset.option, i.value]));
+  const body = { name: $("#n-name").value, site: $("#n-site").value, group: $("#f-group").value, tags: editorTags(),
+    options, credential: $("#n-cred").value, ...destinationValues() };
+  const result = await saveWithPreview(btn, "Adding…", async () => {
+    const added = await api("/settings/accounts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    try {
+      settingsData = await api("/settings");
+      return { added };
+    } catch (error) {
+      return { error: errorText(error) };
+    }
   });
-  if (error || !r) return setMsg(row, `<span class="s-broken">${esc(error || "Couldn't add the account.")}</span>`);
-  document.querySelectorAll("#newAcct input").forEach(i => i.dataset.original = i.value);   // nothing unsaved now
-  editingId = null;
-  sites = null;
-  toast(`Added ${body.name || "the account"}. ${r.imported ? `${r.imported} document(s) already in its folder were recorded.` : "No documents were in its folder yet."} Next: choose Sign in now for the first sign-in.`);
-  history.pushState(null, "", `/accounts/${encodeURIComponent(r.id)}?assist`);
-  render();
+  if (!result) return;
+  if (result.error) {
+    closeDrawer();
+    return toast("Account added, but the account list could not be refreshed: " + result.error, "bad");
+  }
+  refreshSettingsList(result.added.id);
+  toast(`Added ${body.name}. ${result.added.imported} document(s) imported. Open the account and choose Sign in now to connect it.`);
+}
+
+function editorTags() {
+  return $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean);
 }
 
 function tagPicker(current) {
@@ -1120,96 +1133,99 @@ function settingsDirty() {
   return [...document.querySelectorAll("main [data-original], #drawer [data-original]")].some(changed);
 }
 
-/** The editor that's open: the drawer, or the account, base-folder or new-account editor on Settings. */
+/** The drawer and inline Storage editor keep independent drafts. */
 function openEditor() {
-  if (drawer.open) return drawer;
-  if (editingRoot) return $("#rootCard");
-  return editingId ? document.querySelector("main .lrow.editing") : null;
+  return drawer.open ? drawer : editingRoot ? $("#rootCard") : null;
 }
-const editorDirty = () => [...(openEditor()?.querySelectorAll("[data-original]") || [])].some(changed);
 
-/** Asks before closing the open editor over unsaved edits. Other edits on the page, such as Notifications, stay. */
+const editorDirty = () => [...(openEditor()?.querySelectorAll("[data-original]") || [])].some(changed);
 function confirmDiscard() { return !editorDirty() || confirm("Discard your unsaved changes?"); }
 
-/**
- * Every way off the current page goes through here: a link, Back or Forward. Asks before losing any unsaved
- * edits (the drawer's, or anything on Settings) and closes the drawer when leaving.
- */
+function closeForSection() {
+  if (!drawer.open) return true;
+  if (drawerSaving() || !confirmDiscard()) return false;
+  closeDrawer();
+  return true;
+}
+
 function confirmLeave() {
-  const dirty = drawer.open ? editorDirty() : location.pathname === "/settings" && settingsDirty();
-  if (dirty && !confirm("Leave without saving your changes?")) return false;
+  if (drawerSaving() || busy($("#rootCard [data-op='save:root']")) || busy($("#notifyCard [data-op='save:notifications']"))) return false;
+  if (settingsDirty() && !confirm("Leave without saving your changes?")) return false;
   if (drawer.open) closeDrawer();
   return true;
 }
 
-function closeEditors() {
-  if (editingId && editingId !== NEW) {
-    const row = document.querySelector(`[data-account="${CSS.escape(editingId)}"]`);
-    const a = settingsData.accounts.find(x => x.id === editingId);
-    if (row && a) { row.classList.remove("editing"); row.innerHTML = rowHtml(a); }
-  }
-  if (editingRoot) { editingRoot = false; $("#rootCard").innerHTML = rootHtml(); }
-  if (editingId === NEW) $("#newAcct").innerHTML = "";
-  editingId = null;
-}
-
-function editAccount(id) {
-  if (!confirmDiscard()) return;
-  closeEditors();
-  editingId = id;
-  const row = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
-  row.classList.add("editing");
-  row.innerHTML = editorHtml(settingsData.accounts.find(x => x.id === id));
-  const input = row.querySelector("#f-folder");
-  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
-  suggestFolders(input.value);
-}
-
 function editRoot() {
-  if (!confirmDiscard()) return;
-  closeEditors();
   editingRoot = true;
   $("#rootCard").innerHTML = rootHtml();
   $("#root").focus();
 }
 
-function cancelEdit() { if (!confirmDiscard()) return; if (drawer.open) closeDrawer(); else closeEditors(); }
+function cancelEdit() {
+  if (drawerSaving() || (!drawer.open && busy($("#rootCard .primary"))) || !confirmDiscard()) return;
+  if (drawer.open) return closeDrawer();
+  editingRoot = false;
+  $("#rootCard").innerHTML = rootHtml();
+  $("#rootCard button").focus();
+}
 
 const drawer = document.getElementById("drawer");
-/** Edits an account in a panel over the Accounts pages, with the same editor as Settings. */
-async function editInDrawer(id) {
-  drawerTrigger = document.activeElement;
-  document.querySelectorAll("details.more[open]").forEach(m => m.open = false);
-  try { settingsData = await api("/settings"); } catch (e) { return toast("Couldn't load the account's settings: " + errorText(e), "bad"); }
-  const a = settingsData.accounts.find(x => x.id === id);
-  if (!a) return toast("This account isn't in config.yaml any more.", "bad");
-  editingId = id; editingRoot = false; folderParent = null;
-  drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">Edit ${esc(a.name)}</h2><span class="muted">${esc(a.site)}</span>
+const drawerSaving = () => drawer.open && busy($("#editor-save"));
+
+async function editInDrawer(id, btn) {
+  const url = shownUrl;
+  if (location.pathname !== "/settings") {
+    try {
+      const data = await api("/settings");
+      if (url !== shownUrl || drawer.open) return;
+      settingsData = data;
+    } catch (e) { return toast("Couldn't load the account's settings: " + errorText(e), "bad"); }
+  }
+  const account = settingsData.accounts.find(a => a.id === id);
+  if (!account) return toast("This account isn't in config.yaml any more.", "bad");
+  showEditor(btn, account);
+}
+
+function showEditor(trigger, account) {
+  drawerTrigger = trigger;
+  editingId = account?.id ?? NEW;
+  folderParent = null;
+  drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">${account ? "Edit " + esc(account.name) : "Add account"}</h2>
       <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
-    <div class="dbody"><div class="lrow editing">${editorHtml(a)}
-      <a class="more-link" href="/settings" data-nav>All settings</a></div></div>
+    <div class="dbody"><fieldset class="editor-fields">${editorHtml(account)}</fieldset></div>
+    <div class="dfoot"><div class="rowbtns">
+      <button id="editor-save" class="primary" data-op="${account ? "save:account:" + esc(account.id) : "add-account"}"
+        onclick="${account ? "saveAccount(this)" : "saveNewAccount(this)"}">${account ? "Save" : "Add account"}</button>
+      <button onclick="cancelEdit()">Cancel</button>
+      <span class="msg" role="status"></span>
+    </div></div>
     <datalist id="folderSuggest"></datalist>
-    <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
+    <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}"></option>`).join("")}</datalist>`;
   drawer.showModal();
-  const input = $("#f-folder");
-  input.focus(); input.setSelectionRange(input.value.length, input.value.length);
-  suggestFolders(input.value);
+  (account ? $("#f-group") : $("#n-site")).focus();
+  suggestFolders($("#f-folder").value);
 }
 let drawerTrigger = null;
 /** Closes the drawer and puts focus back where it was opened from (its menu, if the menu item is hidden now). */
 function closeDrawer() {
   if (toastBox.parentElement === drawer) document.body.append(toastBox);
+  clearTimeout(previewTimer);
+  clearTimeout(folderTimer);
   editingId = null; drawer.close(); drawer.innerHTML = "";
   const t = drawerTrigger; drawerTrigger = null;
   if (!t?.isConnected) return;
   const target = t.closest("details.more:not([open])")?.querySelector("summary") || t;
-  target.focus();
+  target.focus({ preventScroll: true });
 }
 // Esc asks before throwing away changes; a click on the backdrop closes like Cancel.
 drawer.addEventListener("cancel", e => { e.preventDefault(); cancelEdit(); });
 drawer.addEventListener("mousedown", e => { if (e.target === drawer) cancelEdit(); });
 drawer.addEventListener("input", onSettingsInput);
-drawer.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches(".lrow.editing input")) { e.preventDefault(); saveAccount(drawer.querySelector(".rowbtns .primary")); } });
+drawer.addEventListener("keydown", e => {
+  if (e.key !== "Enter" || e.isComposing || !e.target.matches(".editor-fields input[type=text]")) return;
+  e.preventDefault();
+  $("#editor-save").click();
+});
 
 function setMsg(container, html) { const m = container.querySelector(".msg"); if (m) m.innerHTML = html; }
 
@@ -1221,33 +1237,69 @@ async function postSettings(body) {
 }
 
 async function saveAccount(btn) {
-  const row = document.querySelector(".lrow.editing");
+  if (busy(btn)) return;
   const id = editingId;
-  let savedFields = false;
-  const error = await working(btn, "Saving…", async () => {
-    const err = await postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
-      group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] });
-    if (err) return err;
-    savedFields = true;
-    return saveQuiet(id);
+  const account = { id, ...destinationValues(), group: $("#f-group").value, tags: editorTags(), notify: $("#f-notify").checked };
+  const saved = await saveWithPreview(btn, "Saving…", async () => {
+    const error = await postSettings({ accounts: [account] });
+    if (error) throw new Error(error);
+    const scheduleError = await saveQuiet(id);
+    if (scheduleError) {
+      drawer.querySelectorAll("[data-original]:not(#f-quiet)").forEach(i => i.dataset.original = i.type === "checkbox" ? String(i.checked) : i.value);
+      throw new Error("Saved, except “Statements come”: " + scheduleError);
+    }
+    return true;
   });
-  if (error && savedFields) {
-    // The fields were saved and only "Statements come" wasn't: only that one is still unsaved.
-    row.querySelectorAll("[data-original]:not(#f-quiet)").forEach(i => i.dataset.original = i.type === "checkbox" ? String(i.checked) : i.value);
-    return setMsg(row, `<span class="s-broken">Saved, except “Statements come”: ${esc(error)}</span>`);
+  if (!saved) return;
+  const name = settingsData.accounts.find(a => a.id === id)?.name || "Account";
+  if (location.pathname === "/settings") refreshSettingsList(id);
+  else {
+    closeDrawer();
+    render();
   }
-  if (error) return setMsg(row, `<span class="s-broken">${esc(error)}</span>`);
-  editingId = null;
-  toast(`Saved ${settingsData.accounts.find(x => x.id === id)?.name || "the account"}'s settings.`);
-  if (drawer.open) { closeDrawer(); return render(); }
+  toast(`Saved settings for ${name}.`);
+}
+
+function refreshSettingsList(id) {
+  const scroll = window.scrollY;
   $("#acctList").innerHTML = listHtml();
-  $("#groupSuggest").innerHTML = (settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("");
-  // A new group shows up under Notifications; keep any unsaved edits there.
-  if (![...document.querySelectorAll("#notifyCard input[data-original]")].some(changed)) $("#notifyCard").innerHTML = notifyHtml();
+  const notifications = $("#notifyCard");
+  if (![...notifications.querySelectorAll("input[data-original]")].some(changed)) {
+    notifications.innerHTML = notifyHtml();
+    notifications.classList.toggle("off", !settingsData.notifications.enabled);
+  }
   applyFilter();
-  const moved = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
-  moved.scrollIntoView({ block: "nearest" });
-  moved.classList.add("saved");
+  const row = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
+  if (row && !row.hidden && row.style.display !== "none") {
+    row.classList.add("saved");
+    drawerTrigger = row.querySelector("button");
+  } else {
+    drawerTrigger = $("#acctFilter");
+  }
+  closeDrawer();
+  window.scrollTo({ top: scroll });
+}
+
+async function saveWithPreview(btn, label, save) {
+  const fields = drawer.querySelector(".editor-fields");
+  const values = destinationValues();
+  setMsg(drawer, "");
+  let invalidField;
+  try {
+    return await working(btn, label, async () => {
+      fields.disabled = true;
+      clearTimeout(previewTimer);
+      ++previewRequest;
+      const result = await requestPreview(values);
+      invalidField = showPreview(result);
+      if (result.problem) return;
+      try { return await save(); }
+      catch (e) { setMsg(drawer, `<span class="s-broken">${esc(errorText(e))}</span>`); }
+    });
+  } finally {
+    fields.disabled = false;
+    invalidField?.focus();
+  }
 }
 
 /** Saves the "Statements come" choice if it changed: back to the site's default when it matches. Returns an error, or null. */
@@ -1258,21 +1310,26 @@ async function saveQuiet(id) {
   const value = (sel.value === "on") === !!a?.quietBySite ? "site" : sel.value;
   try {
     await post(`/accounts/${encodeURIComponent(id)}/quiet-months?value=${value}`);
-    settingsData = await api("/settings");
+    if (a) a.quietMonths = sel.value === "on";
     return null;
   } catch (e) { return errorText(e); }
 }
 
 async function saveRoot(btn) {
+  if (busy(btn)) return;
   const error = await working(btn, "Saving…", () => postSettings({ documentsRoot: $("#root").value }));
   if (error) return setMsg($("#rootCard"), `<span class="s-broken">${esc(error)}</span>`);
   toast("Base folder saved.");
   editingRoot = false;
   $("#rootCard").innerHTML = rootHtml();
   for (const a of settingsData.accounts) {
-    const row = document.querySelector(`[data-account="${CSS.escape(a.id)}"]`);
-    if (row && !row.classList.contains("editing")) row.innerHTML = rowHtml(a);
+    const path = document.querySelector(`[data-account="${CSS.escape(a.id)}"] .path`);
+    if (path) {
+      path.textContent = a.relative;
+      path.title = a.example;
+    }
   }
+  applyFilter();
 }
 
 function applyFilter() {
@@ -1281,7 +1338,7 @@ function applyFilter() {
   let shown = 0;
   for (const row of rows) {
     const a = settingsData.accounts.find(x => x.id === row.dataset.account);
-    const hit = !q || row.classList.contains("editing") || [a.name, a.id, a.site, a.group || "", ...(a.tags || []), a.folder, a.fileName, a.relative].some(v => String(v).toLowerCase().includes(q));
+    const hit = !q || [a.name, a.id, a.site, a.group || "", ...(a.tags || []), a.folder, a.fileName, a.relative].some(v => String(v).toLowerCase().includes(q));
     row.style.display = hit ? "" : "none";
     if (hit) shown++;
   }
@@ -1292,23 +1349,55 @@ function applyFilter() {
 }
 
 let previewTimer, folderTimer, folderParent = null;
+function destinationValues() {
+  return { folder: $("#f-folder").value, fileName: $("#f-file").value };
+}
+
+let previewRequest = 0;
+async function requestPreview(values) {
+  const id = editingId === NEW
+    ? $("#n-name").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || $("#n-site").value || "new-account"
+    : editingId;
+  return api("/settings/preview?" + new URLSearchParams({ account: id, ...values }));
+}
+
+function showPreview(result) {
+  const folder = $("#f-folder");
+  const file = $("#f-file");
+  for (const [input, error, field] of [[folder, $("#folder-error"), "folder"], [file, $("#file-error"), "fileName"]]) {
+    const problem = result.field === field ? result.problem : "";
+    if (problem) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+    error.textContent = problem;
+  }
+  const box = drawer.querySelector("[data-preview]");
+  box.hidden = !result.path;
+  if (result.path) {
+    box.querySelector("[data-relative]").textContent = result.relative;
+    box.querySelector("[data-full-path]").textContent = result.path;
+  }
+  drawer.querySelector("[data-preview-hint]").hidden = true;
+  return result.field === "folder" ? folder : result.field === "fileName" ? file : null;
+}
+
 function onSettingsInput(e) {
-  if (e.target.id === "acctFilter") { settingsFilter = e.target.value; return applyFilter(); }
-  if (!editingId) return;
+  if (!e.target.matches("#f-folder, #f-file, #n-name, #n-site")) return;
   if (e.target.id === "f-folder") suggestFolders(e.target.value);
   clearTimeout(previewTimer);
+  const ticket = ++previewRequest;
+  const editor = $("#editor-save");
+  const values = destinationValues();
   previewTimer = setTimeout(async () => {
-    const box = document.querySelector(".lrow.editing [data-preview]");
-    if (!box) return;
-    if (editingId === NEW && !$("#f-folder").value.trim()) return;
-    const newId = $("#n-name")?.value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "new-account";
-    const q = new URLSearchParams({ account: editingId === NEW ? newId : editingId, folder: $("#f-folder").value, fileName: $("#f-file").value });
     try {
-      const r = await api("/settings/preview?" + q);
-      box.classList.toggle("bad", !!r.problem);
-      box.textContent = r.problem || r.relative;
-      box.title = r.path || "";
-    } catch (err) { box.classList.add("bad"); box.textContent = err.message; }
+      const result = await requestPreview(values);
+      if (editor === $("#editor-save") && ticket === previewRequest && !drawerSaving()) showPreview(result);
+    } catch (e) {
+      if (editor === $("#editor-save") && ticket === previewRequest && !drawerSaving()) {
+        const hint = drawer.querySelector("[data-preview-hint]");
+        hint.textContent = "Couldn't load the example: " + errorText(e);
+        hint.hidden = false;
+      }
+    }
   }, 200);
 }
 
@@ -1318,21 +1407,27 @@ function suggestFolders(value) {
   if (parent === folderParent || /[{}]/.test(parent)) return;
   folderParent = parent;
   clearTimeout(folderTimer);
+  const list = $("#folderSuggest");
   folderTimer = setTimeout(async () => {
     try {
       const r = await api("/settings/folders?" + new URLSearchParams({ under: parent }));
-      const list = $("#folderSuggest");
-      if (list) list.innerHTML = r.folders.flatMap(f => [f, f + "/{year}"]).map(f => `<option value="${esc(f)}">`).join("");
+      if (list?.isConnected && parent === folderParent) list.innerHTML = r.folders.flatMap(f => [f, f + "/{year}"]).map(f => `<option value="${esc(f)}">`).join("");
     } catch { }
   }, 150);
 }
 
-document.addEventListener("input", e => { if (e.target.closest("main") && location.pathname === "/settings") onSettingsInput(e); });
+document.addEventListener("input", e => {
+  if (e.target.id !== "acctFilter") return;
+  settingsFilter = e.target.value;
+  applyFilter();
+});
 document.addEventListener("keydown", e => {
-  if (location.pathname !== "/settings") return;
-  if (e.key === "Escape" && (editingId || editingRoot)) cancelEdit();
-  if (e.key === "Enter" && e.target.matches(".lrow.editing input")) editingId === NEW ? saveNewAccount($("#newAcct .rowbtns button")) : saveAccount();
-  if (e.key === "Enter" && e.target.id === "root") saveRoot();
+  if (drawer.open || location.pathname !== "/settings") return;
+  if (e.key === "Escape" && editingRoot) cancelEdit();
+  if (e.key === "Enter" && e.target.id === "root" && !e.isComposing) {
+    e.preventDefault();
+    $("#rootCard .primary").click();
+  }
 });
 window.addEventListener("beforeunload", e => { if ((location.pathname === "/settings" || drawer.open) && settingsDirty()) e.preventDefault(); });
 
@@ -1346,7 +1441,7 @@ async function refreshBadges() {
 }
 
 let timer, shownUrl = location.pathname + location.search;
-async function render() {
+async function render({ focusSection = false } = {}) {
   clearTimeout(timer);
   const p = location.pathname;
   shownUrl = p + location.search;
@@ -1358,7 +1453,10 @@ async function render() {
     const focused = searchBox ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     $("#main").innerHTML = html;
     markPending();
-    if (p === "/settings") { folderParent = null; applyFilter(); }
+    if (p === "/settings") {
+      applyFilter();
+      if (focusSection) focusSettingsSection();
+    }
     $("#main").classList.remove("searching");
     if ($("#dashSearch")) applyDashSearch();
     if ($("#rcptSearch")) applyRcptSearch();
@@ -1465,16 +1563,48 @@ document.addEventListener("click", e => {
   const a = e.target.closest("a[data-nav]");
   if (!a || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
-  if (!confirmLeave()) return;
-  history.pushState(null, "", a.getAttribute("href"));
-  render();
+  go(a.getAttribute("href"));
 });
-// Back and Forward have already changed the address by now: keeping the edits puts the page's address back.
-window.addEventListener("popstate", () => {
-  if (!confirmLeave()) return history.pushState(null, "", shownUrl);
-  render();
+let histIndex = history.state?.sdIndex ?? 0;
+history.replaceState({ ...history.state, sdIndex: histIndex }, "");
+let restoringHistory = false;
+
+function focusSettingsSection() {
+  if (location.pathname !== "/settings") return;
+  const heading = document.getElementById(location.hash.slice(1));
+  if (!heading?.matches(".settings-section h2")) return;
+  heading.focus({ preventScroll: true });
+  heading.scrollIntoView({ block: "start" });
+}
+
+function go(href) {
+  const target = new URL(href, location.href);
+  const sameSettings = shownUrl === "/settings" && target.pathname + target.search === shownUrl;
+  if (!(sameSettings ? closeForSection() : confirmLeave())) return;
+  if (target.href !== location.href) history.pushState({ sdIndex: ++histIndex }, "", target);
+  if (sameSettings) focusSettingsSection();
+  else render({ focusSection: !!target.hash });
+}
+
+window.addEventListener("popstate", event => {
+  if (restoringHistory) {
+    restoringHistory = false;
+    return;
+  }
+  const next = event.state?.sdIndex ?? histIndex;
+  const sameSettings = shownUrl === "/settings" && location.pathname + location.search === shownUrl;
+  if (!(sameSettings ? closeForSection() : confirmLeave())) {
+    if (next !== histIndex) {
+      restoringHistory = true;
+      history.go(histIndex - next);
+    }
+    return;
+  }
+  histIndex = next;
+  if (sameSettings) focusSettingsSection();
+  else render({ focusSection: !!location.hash });
 });
-render();
+render({ focusSection: !!location.hash });
 </script>
 </body>
 </html>
