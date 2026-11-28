@@ -264,20 +264,23 @@ public class JsonFileTests
         {
             var path = Path.Combine(dir.FullName, "state.json");
             await JsonFile.WriteAsync(path, new State());
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            const int operations = 64;
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var writer = Task.Run(async () =>
             {
-                for (var i = 1; !stop.IsCancellationRequested; i++) await JsonFile.UpdateAsync<State>(path, s => s.N = i);
+                await start.Task;
+                for (var i = 1; i <= operations; i++)
+                    await JsonFile.UpdateAsync<State>(path, s => s.N = i);
             });
             var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
             {
-                var reads = 0;
-                while (!stop.IsCancellationRequested) { Assert.NotNull(await JsonFile.ReadAsync<State>(path)); reads++; }
-                return reads;
+                await start.Task;
+                for (var i = 0; i < operations; i++)
+                    Assert.NotNull(await JsonFile.ReadAsync<State>(path));
             })).ToList();
-            await writer;
-            Assert.All(await Task.WhenAll(readers), r => Assert.True(r > 0));
-            Assert.True((await JsonFile.ReadAsync<State>(path))!.N > 1);
+            start.SetResult();
+            await Task.WhenAll(readers.Append(writer));
+            Assert.Equal(operations, (await JsonFile.ReadAsync<State>(path))!.N);
         }
         finally { dir.Delete(recursive: true); }
     }

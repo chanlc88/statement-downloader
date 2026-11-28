@@ -38,6 +38,20 @@ public sealed class SettingsServiceTests : IDisposable
     private static NewAccount Gas(string? site = "scana-energy", string folder = "Utilities/Gas/{year}", string? credential = "env:SD_TEST_LOGIN") =>
         new("SCANA Gas", site, "Personal", ["Utility", "gas"], null, credential, folder, "{date:yyyy-MM-dd}-Gas.pdf");
 
+    [Theory]
+    [InlineData("../outside", "statement.pdf", "folder")]
+    [InlineData("Statements/{year}", "statement.pdf", "fileName")]
+    public async Task Preview_identifies_the_invalid_field(string folder, string fileName, string field)
+    {
+        using var services = Services();
+        var preview = System.Text.Json.JsonSerializer.SerializeToElement(
+            await SettingsService.PreviewAsync(services, "water", folder, fileName, null));
+
+        Assert.Equal(field, preview.GetProperty("field").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(preview.GetProperty("problem").GetString()));
+        Assert.False(preview.TryGetProperty("path", out _));
+    }
+
     [Fact]
     public async Task A_dry_run_checks_an_account_but_saves_nothing()
     {

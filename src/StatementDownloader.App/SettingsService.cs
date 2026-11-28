@@ -233,8 +233,10 @@ public static class SettingsService
         // A new account (not saved yet) has no entry: preview it under the id it will get.
         var a = s.Config.Accounts.FirstOrDefault(x => x.Id == account) ?? new AccountConfig { Id = string.IsNullOrWhiteSpace(account) ? "new-account" : account };
         folder ??= a.Folder; fileName ??= a.FileName; root = string.IsNullOrWhiteSpace(root) ? s.Config.DocumentsRoot : ConfigLoader.ExpandHome(root.Trim());
-        var problem = AccountLocation.FolderProblem(folder) ?? AccountLocation.FileNameProblem(fileName);
-        if (problem is not null) return new { problem };
+        if (AccountLocation.FolderProblem(folder) is { } folderProblem)
+            return new { problem = folderProblem, field = "folder" };
+        if (AccountLocation.FileNameProblem(fileName) is { } fileNameProblem)
+            return new { problem = fileNameProblem, field = "fileName" };
         var path = await ExamplePathAsync(s, a, root, folder, fileName, ct);
         return new { path, relative = Relative(root, path) };
     }
