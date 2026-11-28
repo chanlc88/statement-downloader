@@ -1,6 +1,8 @@
 # Statement Downloader — Functional Specification
 
-Status: initial draft · Last updated: 2026-11-19
+Status: current · Last updated: 2026-11-28 · See also [architecture.md](architecture.md),
+[site-recipes.md](site-recipes.md), [agent-guide.md](agent-guide.md), and the planned
+[receipts](receipts/functional-spec.md) feature
 
 ## 1. Purpose
 
@@ -41,10 +43,13 @@ manager; the app reads them only at the moment it signs in.
 |---|---|
 | **Site** | A website the app knows how to sign in to and download from (e.g. `dekalb-water`). Each site is described by a *site recipe* — a YAML file ([format](site-recipes.md)) — or, for unusual sites, implemented in code. You can add your own recipes without rebuilding the app. |
 | **Account** | One of *your* accounts on a site. One site can have several accounts (e.g. two Georgia Power accounts). Configured in your config file. |
+| **Login** | The accounts on one site that use the same credential (e.g. a checking account and a card under one Chase sign-in). They share one sign-in (§7.6). |
 | **Document** | A downloaded bill, invoice or statement: a PDF plus what was read from it (document date, statement number, amount). |
 | **Kind** | `bill`, `invoice` or `statement` — used in file names and notification wording. |
 | **Cycle** | How often an account produces a new document, and how much the date varies. Learned from past document dates. |
 | **Window** | The date range when the next document is expected. |
+| **Gap** | A document that should be in an account's history but isn't (§5.4). |
+| **Quiet months** | An account that only gets a statement in months with activity, so a month without one isn't missing (§5.4). |
 | **Issue** | Something waiting on you (sign-in help, wrong password, overdue document). Open until resolved. |
 | **Action** | Something done with a new document after it's filed (e.g. `webhook`, `run-command`). |
 
@@ -86,6 +91,14 @@ rewrites only those lines of `config.yaml` (comments and layout are kept, the pr
 file is kept as `config.yaml.bak`), validates the result first, and applies it to the
 running agent without a restart. Documents already saved are not moved.
 
+Editing `config.yaml` by hand, or with another program, also takes effect without a restart.
+The agent watches the file and reloads it. A file that doesn't load is logged and the running
+configuration is kept. A few settings (e.g. `ui.port`) still need a restart, and the log says
+which.
+
+The same edits are available on the command line (`accounts …`, `settings …`, §10), with JSON
+output and `--dry-run`, so an AI agent can set the app up ([agent-guide.md](agent-guide.md)).
+
 ### 3.3 Accounts
 
 | Field | Required | Description |
@@ -97,7 +110,7 @@ running agent without a restart. Documents already saved are not moved.
 | `site` | yes | Which site fetcher to use. `statement-downloader sites` lists them. |
 | `kind` | no | `bill` (default), `invoice` or `statement`. |
 | `credential` | yes | Secret reference for the login (see §6). |
-| `siteOptions` | no | Site-specific settings, e.g. the account number when one login covers several accounts. |
+| `siteOptions` | no | Site-specific settings, e.g. the account number when one login covers several accounts. `formerAccounts` lists earlier account numbers (comma-separated, e.g. before a replacement card) that this account's documents may still show. |
 | `folder` | yes | Destination folder, relative to `documentsRoot` — no drive letter, leading slash or `..`; files can never be saved outside `documentsRoot`. Tokens: `{year}`, `{month}`, `{account}`, `{kind}`. |
 | `fileName` | yes | File name pattern. Tokens: `{date:FORMAT}`, `{statement}`, `{kind}`, `{account}`. Must contain a `{date:…}` token so history can be read back from file names. |
 | `schedule` | no | See §4. Default `auto`. |
@@ -212,6 +225,25 @@ The same details are in `SD_*` environment variables (`SD_PATH`, `SD_FILE_NAME`,
 A script that records documents somewhere should check for an existing record first and
 treat "already there" as success, so a retry never creates a duplicate.
 
+### 5.4 Missing documents (gaps)
+
+The app compares an account's history with its usual cycle and lists the documents that should
+be there but aren't. It looks between documents on record, and back to the month you say the
+account's documents start (**Documents start** on the account page). Documents after the newest
+one are the schedule's job (§4), not a gap.
+
+- **Fill.** `fill <account> [--year <yyyy>]`, or **Fill all gaps** / **Fill this year** on the
+  account page, downloads the missing documents the site still lists. On sites that list one
+  year at a time it works year by year. Filled documents are marked *backfilled*. Actions don't
+  run on them unless you choose **Run actions** on that document.
+- **Marking a gap.** *I'll get it myself* keeps it shown but no longer counted. *There was no
+  statement* hides it. A fill that looked and didn't find it marks it *not on the site*.
+- **Quiet months.** Some accounts only get a statement in months with activity (recipe
+  `quietMonths`, e.g. American Express and Synchrony). On those, a month without a statement
+  isn't missing or late. **Check for missed statements** reads the site's list and downloads
+  any you don't have. Each account can override the recipe (**Statements come**: every month /
+  only in months with activity) in its editor.
+
 ## 6. Credentials
 
 - Logins are stored in **Bitwarden Secrets Manager**. A `credential` reference looks
@@ -268,7 +300,30 @@ An assisted sign-in must happen on the machine whose profile is used. While
 travelling, either wait (documents keep), connect to that machine remotely, or sign
 in on the other machine, which keeps its own profile.
 
-### 7.5 History
+### 7.5 Sign-in windows
+
+Most sites sign in in the background. Some refuse automated browsers, and their recipes say so
+([site-recipes.md](site-recipes.md)):
+
+| Recipe setting | How the app signs in |
+|---|---|
+| (none) | In the background, in its own browser. |
+| `attended` | Never in the background. When a check is due it asks you to choose **Sign in now**, then signs in and downloads in a visible window. |
+| `yourBrowser` | Opens a regular Chrome window (Edge when Chrome isn't installed) with the account's own profile, without sync or extensions. You pass the site's human check, then the app connects to the window and does the rest. |
+| `unattended` (with either of the above) | Once the site remembers the computer, scheduled checks open the window on their own, sign in, download and close it. If a code is asked for or the check fails, they stop and ask you. Nothing is retried until you choose **Sign in now**. |
+| `emailCode` | For sites that email a one-time code. With a `mailbox` configured (§3.1), the app reads the newest matching email and enters the code; otherwise you enter it. |
+
+Each account's card shows how it signs in (in the background, opens a window, or needs you).
+
+### 7.6 Shared logins
+
+Accounts on the same site with the same `credential` are one **login**. They share one browser
+profile, one sign-in, one verification code and one "needs you" prompt, and are checked
+together. Each downloaded document is filed under the account whose number it shows
+(`accountOption` in the recipe, plus `formerAccounts`). A document for another account on the
+same login is never filed under the wrong one.
+
+### 7.7 History
 
 Every sign-in attempt is recorded: account, time, machine, result, reason, whether a
 person helped, and remembered-until. The UI shows each account's history and when it
@@ -353,17 +408,21 @@ Action-needed and heads-up notifications open an **issue** keyed to its cause (e
 the account's sign-in). While it is open the same cause doesn't produce new
 notifications — only the scheduled reminder. When the cause clears, the issue is
 resolved and an info notification says so. The UI lists open and recent issues.
+Any issue can be dismissed (one at a time or all at once), and the notification history can be
+cleared. A dismissed issue opens again only if its cause happens again. Held notifications whose
+issue has resolved are dropped instead of sent.
 
 ## 9. User interface
 
 A local web UI at `http://localhost:5187` (localhost only):
 
-- **Dashboard** — a summary first (accounts that need you, documents waiting for review,
+- **Accounts (dashboard)** — a search box (name, group, tag, site), then a summary (accounts that need you, documents waiting for review,
   new documents this week, with the accounts needing attention listed on top), then one row
   per account: its status in plain words, when it was last checked, the latest document
   (*Open* shows the PDF), and the one action it needs now — *Sign in*, *Review* or
   *Check now*. Everything else (*Sign in now*, open the latest document, show it in its
-  folder, details) is in the row's ⋯ menu.
+  folder, *Edit account*, details) is in the row's ⋯ menu. *Edit account* opens the account's
+  Settings editor in a panel on the right, without leaving the page.
 - **Review** — documents waiting for approval, each with *Open PDF*; when nothing is waiting,
   which accounts wait for review and why; and the latest decisions with what ran.
 - **Settings** — the base folder, and each account's group, tags, folder and file name (with a
@@ -371,7 +430,7 @@ A local web UI at `http://localhost:5187` (localhost only):
   **Notifications** turns all notifications on or off and, for each group, sets the email
   addresses its notifications go to and whether they're sent; it also says which levels are
   emailed and has *Send test*. Each account's editor has *Send notifications for this
-  account*. **Add account** adds one from a form: the site (its options appear), a name, the login (a
+  account* and *Statements come* (every month / only with activity / as the site says). **Add account** adds one from a form: the site (its options appear), a name, the login (a
   Bitwarden secret id, or a reference such as `keychain:name`), group, tags, folder and file
   name. The app checks that the login can be read, adds the account to `config.yaml`, and
   records the documents already in its folder; the first sign-in is then *Sign in now*.
@@ -382,7 +441,8 @@ A local web UI at `http://localhost:5187` (localhost only):
   addresses) or when it will be sent, or why it wasn't sent (notifications off).
 - **Account** — status, when it was last checked, how it signs in; when its documents come
   and how SD checks for them, in words; documents by year (the newest open, each with *Open*
-  and *Show in folder*); recent sign-ins.
+  and *Show in folder*), with missing documents shown in place and *Fill* / mark buttons (§5.4);
+  *Documents start*; *Edit account*; recent sign-ins.
 
 ## 10. Command line
 
@@ -401,20 +461,47 @@ A local web UI at `http://localhost:5187` (localhost only):
 | `statement-downloader secrets test <reference>` | Check a secret reference resolves (prints no secret). |
 | `statement-downloader pdf-text <file>` | Print a PDF's text as recipes see it (for writing `parse` patterns). |
 | `statement-downloader paths` | Show the config and data locations. |
+| `statement-downloader gaps <account>` | List the documents missing from an account's history (§5.4). |
+| `statement-downloader fill <account> [--year <yyyy>]` | Download the missing documents the site still lists. |
+| `statement-downloader check\|assist <account> --capture` | Also save each page visited, for mapping a new site. |
+| `statement-downloader mail recent <sender>` | Show recent emails from a sender, for writing `emailCode` patterns. |
+| `statement-downloader test-notify` | Send a test to every channel (and to each group's addresses). |
+| `statement-downloader accounts list\|add\|set\|preview` | The Settings page's account edits, with JSON output and `--dry-run`. |
+| `statement-downloader settings show\|set\|folders\|check\|init` | The rest of Settings (base folder, notifications, groups). `init` writes a starter config. |
+| `statement-downloader agent-guide [--write]` | Print the guide for an AI agent setting the app up, or write it as `AGENTS.md` next to the config. |
 
 All commands accept `--config <path>` and `--data <folder>` (use a separate data folder for testing).
 
-## 11. Supported sites (initial)
+## 11. Supported sites
 
-| Site id | Site | Notes |
-|---|---|---|
-| `scana-energy` | SCANA Energy, GA natural gas (account.scanaenergy.com) | Email/password, no CAPTCHA. One login can hold several billing accounts (a new one may open each season); the active one is read unless `siteOptions.billingAccount` is set. PDFs download by clicking the invoice number. |
-| `dekalb-water` | DeKalb County, GA water & sewer (myaccount.dekalbcountyga.gov) | Username/password form, no CAPTCHA. Bills come from Bills & Payment → My Bills (about two years listed); each PDF downloads directly. Session cookies only, so every run signs in. |
+Each is a recipe in [`sites/`](../sites/). The recipe's `notes` say what to put in `siteOptions`.
 
-Each is a recipe in [`sites/`](../sites/). Planned: Georgia Power, Republic Services.
+| Site id | Site | Kind | Signs in |
+|---|---|---|---|
+| `american-express` | American Express (personal cards) | statement | Your browser, unattended once remembered; quiet months |
+| `bank-of-america` | Bank of America (bank, credit cards, mortgages) | statement | Your browser, unattended once remembered |
+| `capital-one` | Capital One (credit cards) | statement | Your browser, unattended once remembered |
+| `chase` | Chase (bank and credit cards) | statement | Visible window, unattended once remembered |
+| `citi` | Citi (credit cards; picks the card when a login has several) | statement | Your browser, unattended once remembered |
+| `synchrony` | Synchrony (store credit cards) | statement | Your browser, unattended once remembered; quiet months |
+| `us-bank` | U.S. Bank (credit cards) | statement | Your browser, unattended once remembered |
+| `dekalb-water` | DeKalb County, GA water & sewer | bill | Background |
+| `georgia-power` | Georgia Power (GA electric) | bill | Your browser, unattended once remembered |
+| `scana-energy` | SCANA Energy (GA natural gas) | bill | Background |
+| `republic-services` | Republic Services (waste and recycling) | bill | Your browser, unattended once remembered |
+| `westfield` | Westfield Insurance (policy bills) | bill | Background, emailed code |
+
+Your own recipes go in a `sites` folder next to the config (`statement-downloader sites` shows
+where). A recipe there replaces a built-in recipe with the same id.
 
 ## 12. Responsible use
 
 Automating access may be restricted by some sites' terms of service. You are
 responsible for checking that your use complies. The app never bypasses
 verification or bot-protection measures; it asks a person.
+
+## 13. Planned
+
+- **Receipts**: per-order receipts (Amazon first), with each item classified as business or
+  personal and by category. Suggestions come from your rules and an optional AI command. See
+  [receipts/functional-spec.md](receipts/functional-spec.md).
