@@ -420,6 +420,39 @@ public sealed class ReceiptFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Reprinting_an_unchanged_order_keeps_one_file()
+    {
+        // A printed invoice differs byte for byte each time; an unchanged order keeps its file.
+        var (s, runner, site) = Build();
+        site.Next.Add(ctx => Order(ctx, "invoice printed at 10:00"));
+        await runner.RunAsync(s.Account("amazon"), RunMode.Full);
+        site.Next.Add(ctx => Order(ctx, "invoice printed at 11:00"));
+        await runner.RunAsync(s.Account("amazon"), RunMode.Full);
+
+        var order = Assert.Single(await s.Receipts.GetAsync("amazon"));
+        Assert.Equal("invoice printed at 10:00", File.ReadAllText(order.Path!));
+        Assert.Single(Directory.GetFiles(Path.GetDirectoryName(order.Path!)!));
+    }
+
+    [Fact]
+    public async Task A_new_order_whose_file_is_already_there_replaces_it()
+    {
+        // The order's own file from before it was on record (here: its record was lost) is replaced, not kept beside as "(2)".
+        var (s, runner, site) = Build();
+        var folder = Path.Combine(_dir, "docs", "Receipts", "2026");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "2026-11-20-Amazon-111-0000000-0000001.pdf"), "an earlier printing");
+        site.Next.Add(ctx => Order(ctx, "this printing"));
+        await runner.RunAsync(s.Account("amazon"), RunMode.Full);
+
+        var order = Assert.Single(await s.Receipts.GetAsync("amazon"));
+        Assert.EndsWith("2026-11-20-Amazon-111-0000000-0000001.pdf", order.Path);
+        Assert.Equal("this printing", File.ReadAllText(order.Path!));
+        Assert.Single(Directory.GetFiles(folder));
+        Assert.DoesNotContain((await s.Notify.ReadAsync()).Issues, i => i.Key.StartsWith("clash:", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task A_year_backfill_asks_the_site_for_that_year_and_records_quietly()
     {
         var (s, runner, site) = Build();
