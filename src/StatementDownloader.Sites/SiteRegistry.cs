@@ -26,5 +26,5 @@ public static class SiteRegistry
     }
 
     /// <summary>Sites too unusual for a recipe, written against <see cref="PlaywrightSiteFetcher"/>.</summary>
-    private static IEnumerable<ISiteFetcher> CodeSites() => [new Amazon.AmazonSiteFetcher()];
+    private static IEnumerable<ISiteFetcher> CodeSites() => [new Amazon.AmazonSiteFetcher(), new HomeDepot.HomeDepotSiteFetcher()];
 }

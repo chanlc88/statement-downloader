@@ -130,7 +130,7 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         foreach (var filter in filters)
             wanted.AddRange(await ListAsync(page, ctx, filter, known, today, now, backfill: ctx.Backfill is not null, ct));
 
-        await using var renderer = new PdfRenderer();
+        await using var renderer = new PagePdf();
         var orders = new List<FoundOrder>();
         var left = 0;
         IPage? invoicePage = null;
@@ -195,7 +195,7 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     }
 
     /// <summary>Opens the order's printable invoice, reads it and saves it as a PDF. Null when it can't be read (tried again next time).</summary>
-    private async Task<FoundOrder?> ReadInvoiceAsync(IPage page, PdfRenderer renderer, SiteContext ctx, ListedOrder listed, CancellationToken ct)
+    private async Task<FoundOrder?> ReadInvoiceAsync(IPage page, PagePdf renderer, SiteContext ctx, ListedOrder listed, CancellationToken ct)
     {
         var url = $"{Origin}/gp/css/summary/print.html?orderID={Uri.EscapeDataString(listed.OrderNumber)}";
         try
@@ -266,40 +266,5 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             """;
         var json = await page.EvaluateAsync<string?>(script);
         return json is null ? null : System.Text.Json.JsonSerializer.Deserialize<InvoiceData>(json, JsonFile.Options);
-    }
-
-    /// <summary>
-    /// Saves a page as a PDF. Only a headless browser can print, so in a visible window (assisted
-    /// sign-in, or your own browser) the page is copied into a headless one and printed there.
-    /// </summary>
-    private sealed class PdfRenderer : IAsyncDisposable
-    {
-        private IPlaywright? _playwright;
-        private IBrowser? _headless;
-
-        public async Task SaveAsync(IPage page, string path, string origin)
-        {
-            var options = new PagePdfOptions { Path = path, Format = "Letter", PrintBackground = true, Margin = new() { Top = "0.4in", Bottom = "0.4in", Left = "0.4in", Right = "0.4in" } };
-            try { await page.PdfAsync(options); return; }
-            catch (PlaywrightException) { /* a visible window can't print */ }
-            var html = await page.ContentAsync();
-            if (!html.Contains("<base", StringComparison.OrdinalIgnoreCase))
-                html = html.Replace("<head>", $"<head><base href=\"{origin}/\">", StringComparison.OrdinalIgnoreCase);
-            _playwright ??= await Playwright.CreateAsync();
-            _headless ??= await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
-            var copy = await _headless.NewPageAsync(new BrowserNewPageOptions { JavaScriptEnabled = false });
-            try
-            {
-                await copy.SetContentAsync(html, new PageSetContentOptions { WaitUntil = WaitUntilState.Load, Timeout = 30_000 });
-                await copy.PdfAsync(options);
-            }
-            finally { await copy.CloseAsync(); }
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            if (_headless is not null) await _headless.CloseAsync();
-            _playwright?.Dispose();
-        }
     }
 }

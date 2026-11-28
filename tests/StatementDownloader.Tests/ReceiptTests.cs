@@ -86,7 +86,7 @@ public sealed class ReceiptLogicTests
         };
         var lines = ReceiptCsv.Write([order], _ => "Amazon").Trim().Split('\n');
         Assert.Equal(2, lines.Length);
-        Assert.StartsWith("Amazon,111-0000000-0000001,2026-11-20,charged,,\"Widget, large\",,2,5.00,10.00,0.70", lines[1]);
+        Assert.StartsWith("Amazon,111-0000000-0000001,2026-11-20,charged,,,\"Widget, large\",,2,5.00,10.00,0.70", lines[1]);
         Assert.EndsWith(",10.70,", lines[1].TrimEnd('\r'));
     }
 

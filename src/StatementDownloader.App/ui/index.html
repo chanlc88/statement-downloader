@@ -749,7 +749,7 @@ async function renderReceipts() {
 }
 
 function orderHtml(o) {
-  const words = [o.orderNumber, o.card, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
+  const words = [o.orderNumber, o.card, o.job, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
   const status = { open: ["s-expiring-soon", "not charged yet"], cancelled: ["muted", "cancelled"], refunded: ["muted", "refunded"] }[o.status];
   const breakdown = i => [`${i.quantity} × ${money(i.unitPrice)}`, i.tax ? `tax ${money(i.tax)}` : "", i.shipping ? `shipping ${money(i.shipping)}` : "",
     i.discount ? `discount −${money(i.discount)}` : "", i.refunded ? `refunded −${money(i.refunded)}` : ""].filter(Boolean).join(", ");
@@ -765,6 +765,7 @@ function orderHtml(o) {
     <div class="ohead"><b>${day(o.date)}</b><span class="num">${esc(o.orderNumber)}</span>
       ${status ? `<span class="pill ${status[0]}">${status[1]}</span>` : ""}
       ${o.card ? `<span class="sub">${esc(o.card)}</span>` : ""}
+      ${o.job ? `<span class="pill" title="Job or PO name given at checkout">${esc(o.job)}</span>` : ""}
       ${o.backfilled ? `<span class="pill" title="Read when you asked for a year's orders">older</span>` : ""}
       <span class="tot">${money(o.total)}</span>
       ${o.hasFile ? `<button class="linkbtn" onclick="openReceipt('${esc(o.id)}')">Open</button>` : ""}</div>

@@ -56,6 +56,8 @@ public sealed class OrderRecord
     public decimal Total { get; set; }
     /// <summary>The payment card as shown, e.g. "Visa ending in 1234".</summary>
     public string? Card { get; set; }
+    /// <summary>The job or PO name given at checkout (Home Depot Pro Xtra), e.g. the property it was for.</summary>
+    public string? Job { get; set; }
     public List<Charge> Charges { get; set; } = [];
     public List<Refund> Refunds { get; set; } = [];
     public OrderStatus Status { get; set; }
@@ -89,6 +91,7 @@ public sealed record FoundOrder
     public decimal Tax { get; init; }
     public decimal Total { get; init; }
     public string? Card { get; init; }
+    public string? Job { get; init; }
     public IReadOnlyList<Charge> Charges { get; init; } = [];
     public IReadOnlyList<Refund> Refunds { get; init; } = [];
     public bool Cancelled { get; init; }
@@ -167,13 +170,14 @@ public static class Allocation
     {
         var n = weights.Count;
         if (n == 0) return [];
-        var total = weights.Sum(w => Math.Max(0, w));
+        // A return's lines are negative: they're weighed by size all the same.
+        var total = weights.Sum(Math.Abs);
         var shares = new decimal[n];
         for (var i = 0; i < n; i++)
             shares[i] = total > 0
-                ? Math.Round(amount * Math.Max(0, weights[i]) / total, 2, MidpointRounding.ToEven)
+                ? Math.Round(amount * Math.Abs(weights[i]) / total, 2, MidpointRounding.ToEven)
                 : Math.Round(amount / n, 2, MidpointRounding.ToEven);
-        var largest = Enumerable.Range(0, n).MaxBy(i => weights[i]);
+        var largest = Enumerable.Range(0, n).MaxBy(i => Math.Abs(weights[i]));
         shares[largest] += amount - shares.Sum();
         return shares;
     }
@@ -222,6 +226,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         order.Tax = found.Tax;
         order.Total = found.Total;
         order.Card = found.Card ?? order.Card;
+        order.Job = found.Job ?? order.Job;
         order.Charges = [.. found.Charges];
         // A refund the site shows without a date keeps the date it was first seen.
         var earlier = order.Refunds.ToList();
@@ -303,7 +308,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
 public static class ReceiptCsv
 {
     public static readonly string[] Columns =
-        ["Account", "Order", "Order date", "Status", "Card", "Title", "Seller", "Quantity", "Unit price", "Line total", "Tax", "Shipping", "Discount", "Refunded", "Amount", "File"];
+        ["Account", "Order", "Order date", "Status", "Card", "Job", "Title", "Seller", "Quantity", "Unit price", "Line total", "Tax", "Shipping", "Discount", "Refunded", "Amount", "File"];
 
     public static string Write(IEnumerable<OrderRecord> orders, Func<string, string>? accountName = null)
     {
@@ -316,11 +321,11 @@ public static class ReceiptCsv
             var file = o.Path is null ? "" : System.IO.Path.GetFileName(o.Path);
             if (o.Items.Count == 0)
             {
-                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", "", "", "", "", M(o.Subtotal), M(o.Tax), M(o.Shipping), M(o.Discount), M(o.RefundTotal), M(o.Total - o.RefundTotal), file);
+                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", o.Job ?? "", "", "", "", "", M(o.Subtotal), M(o.Tax), M(o.Shipping), M(o.Discount), M(o.RefundTotal), M(o.Total - o.RefundTotal), file);
                 continue;
             }
             foreach (var i in o.Items)
-                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", i.Title, i.Seller ?? "",
+                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", o.Job ?? "", i.Title, i.Seller ?? "",
                     i.Quantity.ToString(CultureInfo.InvariantCulture), M(i.UnitPrice), M(i.LineTotal), M(i.Tax), M(i.Shipping), M(i.Discount), M(i.Refunded), M(i.Amount), file);
         }
         return sb.ToString();
