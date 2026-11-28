@@ -244,7 +244,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         Allocation.Apply(order);
 
         if (found.InvoiceTempPath is { } temp && File.Exists(temp))
-            await FileInvoiceAsync(account, order, temp, now, ct);
+            await FileInvoiceAsync(account, order, temp, now, changed: existing is null || Fingerprint(order) != before, ct);
 
         await store.SaveAsync(order, ct);
         var outcome = existing is null ? ReceiptOutcome.Added : Fingerprint(order) == before ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated;
@@ -270,13 +270,16 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
     }
 
     /// <summary>
-    /// Saves the invoice as the account's file for the order. When a re-read brings a different
-    /// invoice (a refund, another shipment), the earlier one is kept beside it, marked superseded.
+    /// Saves the invoice as the account's file for the order. A printed invoice differs byte for byte
+    /// every time it's printed, so the bytes don't say whether it changed; the order does. When a
+    /// re-read finds the order changed (a refund, another charge), the earlier invoice is kept beside
+    /// the new one, marked superseded; otherwise the file on record stays as it is.
     /// </summary>
-    private async Task FileInvoiceAsync(AccountConfig account, OrderRecord order, string temp, DateTimeOffset now, CancellationToken ct)
+    /// <param name="changed">The order is new, or a re-read found something new on it.</param>
+    private async Task FileInvoiceAsync(AccountConfig account, OrderRecord order, string temp, DateTimeOffset now, bool changed, CancellationToken ct)
     {
         var hash = await DocumentFiler.HashAsync(temp, ct);
-        if (order.Sha256 == hash && order.Path is not null && File.Exists(order.Path)) { File.Delete(temp); return; }
+        if (order.Path is not null && File.Exists(order.Path) && (order.Sha256 == hash || !changed)) { File.Delete(temp); return; }
 
         if (order.Path is { } oldPath && File.Exists(oldPath))
         {
@@ -290,8 +293,19 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
             return;
         }
 
-        var filed = await new DocumentFiler(documentsRoot).FileAsync(account,
-            new FoundDocument { TempPath = temp, DocumentDate = order.OrderDate, StatementNumber = order.OrderNumber, Amount = order.Total }, ct);
+        var doc = new FoundDocument { TempPath = temp, DocumentDate = order.OrderDate, StatementNumber = order.OrderNumber, Amount = order.Total };
+        var filer = new DocumentFiler(documentsRoot);
+        // A file already named for this order (its number is in the name) is this order's invoice,
+        // from before it was on record here: it's replaced, not kept beside as a "(2)".
+        var target = filer.TargetPath(account, doc);
+        if (File.Exists(target) && System.IO.Path.GetFileName(target).Contains(order.OrderNumber, StringComparison.Ordinal))
+        {
+            File.Move(temp, target, overwrite: true);
+            order.Path = target;
+            order.Sha256 = hash;
+            return;
+        }
+        var filed = await filer.FileAsync(account, doc, ct);
         order.Path = filed.Path;
         order.Sha256 = filed.Sha256;
     }
