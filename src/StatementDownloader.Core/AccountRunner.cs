@@ -199,7 +199,9 @@ public sealed class AccountRunner(
                 Link = links.Receipts,
             }, ct);
 
-        var left = result.OrdersLeft > 0 ? $" {result.OrdersLeft} more to read next time." : "";
+        var left = result.OrdersLeft == 0 ? ""
+            : backfilled ? $" {result.OrdersLeft} more to read: read the same year again for them."
+            : $" {result.OrdersLeft} more to read next time.";
         var summary = mode == RunMode.SignInOnly ? "Signed in."
             : backfilled ? $"Signed in; {added} older order(s) recorded, {updated} updated.{left}"
             : added == 0 && updated == 0 ? $"Signed in; no new orders.{left}"

@@ -25,6 +25,11 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     protected override IReadOnlyList<string> CookieUrls => [Origin];
     /// <summary>Amazon's long-lived sign-in cookies ("Keep me signed in").</summary>
     protected override IReadOnlyCollection<string>? SignInCookieNames => ["x-main", "at-main", "sess-at-main"];
+    /// <summary>
+    /// Amazon met an unattended password with "Password reset required" in testing, so scheduled
+    /// checks only use the remembered sign-in; when Amazon wants the password again, you're asked.
+    /// </summary>
+    protected override bool TypesPasswordUnattended => false;
 
     /// <summary>At most this many invoices per run; a long backfill carries on next time.</summary>
     public int MaxInvoicesPerRun { get; init; } = 200;
@@ -33,10 +38,12 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     private const int PageSize = 10;
     private const int MaxPages = 60;
 
-    private const string EmailField = "#ap_email, #ap_email_login, input[name=email][type=email]";
-    private const string PasswordField = "#ap_password, input[name=password][type=password]";
-    private const string ContinueButton = "#continue, input#continue, #continue-announce";
-    private const string SignInButton = "#signInSubmit, input#signInSubmit";
+    // Visible fields only: Amazon's pages keep hidden copies of the email (already filled in) next
+    // to the one you type in, and a "remember me" page shows only the password.
+    private const string EmailField = ":is(#ap_email, #ap_email_login, input[name=email], input[type=email], input[autocomplete=username]):not([type=hidden]):visible";
+    private const string PasswordField = ":is(#ap_password, input[type=password]):visible";
+    private const string ContinueButton = ":is(input#continue, #continue-announce, button:has-text('Continue'), input[type=submit][aria-labelledby*=continue]):visible";
+    private const string SignInButton = ":is(#signInSubmit, input#signInSubmit, button:has-text('Sign in'), input[type=submit][aria-labelledby*=signInSubmit]):visible";
     private const string OrderCards = ".order-card, .js-order-card, #ordersContainer > .order, .a-box-group.order";
 
     protected override async Task<bool> IsSignedInAsync(IPage page, CancellationToken ct)
@@ -57,26 +64,46 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         catch (TimeoutException) { /* bot check or an empty history: the sign-in step works out which */ }
     }
 
-    protected override async Task<bool> HasSignInFormAsync(IPage page, CancellationToken ct) =>
-        await page.Locator(EmailField).First.IsVisibleAsync() || await page.Locator(PasswordField).First.IsVisibleAsync();
+    /// <summary>The "Switch accounts" page Amazon shows when it remembers who you are: one tile per account.</summary>
+    private const string AccountTiles = "a[data-name=switch_account_request]:visible";
 
-    /// <summary>Amazon asks for the email, then the password on a second page; "Keep me signed in" is ticked.</summary>
+    protected override async Task<bool> HasSignInFormAsync(IPage page, CancellationToken ct) =>
+        await page.Locator(EmailField).First.IsVisibleAsync() || await page.Locator(PasswordField).First.IsVisibleAsync()
+        || await page.Locator(AccountTiles).First.IsVisibleAsync();
+
+    /// <summary>
+    /// Amazon asks for the email, then the password on a second page; "Keep me signed in" is ticked.
+    /// When it remembers the account it starts with "Switch accounts": the login's own tile is chosen.
+    /// </summary>
     protected override async Task SubmitSignInAsync(IPage page, SiteCredential credential, CancellationToken ct, bool submit = true)
     {
+        var tiles = page.Locator(AccountTiles);
+        if (await tiles.First.IsVisibleAsync())
+        {
+            var mine = tiles.Filter(new LocatorFilterOptions { HasTextString = credential.Username });
+            var tile = await mine.CountAsync() > 0 ? mine.First : await tiles.CountAsync() == 1 ? tiles.First : null;
+            if (tile is null) return;   // several accounts, none of them this login: the person chooses
+            await tile.ClickAsync();
+            try { await page.Locator($"{PasswordField}, {EmailField}").First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 }); }
+            catch (TimeoutException) { return; }
+        }
         var email = page.Locator(EmailField).First;
-        if (await email.IsVisibleAsync()) await email.FillAsync(credential.Username);
+        var emailShown = await email.IsVisibleAsync();
+        if (emailShown) await email.FillAsync(credential.Username);
         var password = page.Locator(PasswordField).First;
         if (!submit)
         {
             if (await password.IsVisibleAsync()) { await password.FillAsync(credential.Password); await KeepSignedInAsync(page); }
             return;
         }
-        if (!await password.IsVisibleAsync() && await page.Locator(ContinueButton).First.IsVisibleAsync())
+        // The email page: continue to the password page (only after filling the email).
+        if (!await password.IsVisibleAsync() && emailShown && await page.Locator(ContinueButton).First.IsVisibleAsync())
         {
             await page.Locator(ContinueButton).First.ClickAsync();
             try { await password.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 }); }
             catch (TimeoutException) { return; }   // a code or a check came instead: the sign-in step classifies it
         }
+        if (!await password.IsVisibleAsync()) return;   // neither page: the sign-in step works out what it is
         await password.FillAsync(credential.Password);
         await KeepSignedInAsync(page);
         await page.Locator(SignInButton).First.ClickAsync();
@@ -135,9 +162,9 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     }
 
     /// <summary>
-    /// The orders on the list that need reading: new ones, and ones on record that changed. A regular
-    /// check stops at the first page where nothing needs reading and every order is past the
-    /// re-read age; a backfill reads the whole year.
+    /// The orders on the list that need reading: new ones, and ones on record that changed. Every
+    /// page of the filter is read (three months is a few pages), so an order left over from an
+    /// earlier check, however far down the list, is picked up.
     /// </summary>
     private async Task<List<ListedOrder>> ListAsync(IPage page, SiteContext ctx, string filter, IReadOnlyDictionary<string, KnownOrder> known,
         DateOnly today, DateTimeOffset now, bool backfill, CancellationToken ct)
@@ -162,8 +189,6 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             }
             var needed = listed.Where(o => !known.TryGetValue(o.OrderNumber, out var k) || Receipts.NeedsReread(k, o.Signature, today, now)).ToList();
             wanted.AddRange(needed);
-            var oldest = listed.Min(o => o.OrderDate);
-            if (!backfill && needed.Count == 0 && today.DayNumber - oldest.DayNumber > Receipts.RecentDays) break;
             if (listed.Count < PageSize) break;
         }
         return wanted;
@@ -179,14 +204,22 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             await SettleAsync(page);
             if (await HasSignInFormAsync(page, ct) || await HasHumanCheckAsync(page))
                 throw new SiteLayoutException("Amazon asked to sign in again (or to pass a check) to show an invoice. Choose Sign in now.");
-            var text = await BodyTextAsync(page);
-            var found = AmazonParsers.ParseInvoice(text, listed.OrderNumber, listed);
+            var data = await ReadInvoiceDataAsync(page);
+            var found = data is null ? null : AmazonParsers.ParseInvoiceData(data, listed.OrderNumber, listed);
+            // The older printable invoice ("Final Details for Order #…"), read from its text.
+            found ??= AmazonParsers.ParseInvoice(await BodyTextAsync(page), listed.OrderNumber, listed);
             if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-invoice-{listed.OrderNumber}");
             if (found is null || found.Items.Count == 0 && !found.Cancelled)
             {
                 ctx.Log.LogWarning("{Site}: couldn't read the invoice for order {Order}", SiteId, listed.OrderNumber);
                 await SaveDiagnosticsAsync(page, ctx, $"invoice-{listed.OrderNumber}");
                 return null;
+            }
+            // Read, but the parts don't add up to the total: keep the order, and the page to see why.
+            if (!found.Cancelled && found.Subtotal + found.Shipping - found.Discount + found.Tax != found.Total)
+            {
+                ctx.Log.LogWarning("{Site}: order {Order}'s items, shipping, discounts and tax don't add up to its total {Total}", SiteId, listed.OrderNumber, found.Total);
+                await SaveDiagnosticsAsync(page, ctx, $"mismatch-{listed.OrderNumber}");
             }
             var pdf = Path.Combine(ctx.WorkDir, $"amazon-{listed.OrderNumber}.pdf");
             await renderer.SaveAsync(page, pdf, Origin);
@@ -197,6 +230,42 @@ public sealed class AmazonSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             ctx.Log.LogWarning(ex, "{Site}: invoice for order {Order} failed", SiteId, listed.OrderNumber);
             return null;
         }
+    }
+
+    /// <summary>The order summary page's labelled parts, as text; null when the page doesn't have them.</summary>
+    private static async Task<InvoiceData?> ReadInvoiceDataAsync(IPage page)
+    {
+        const string script = """
+            () => {
+              const t = e => (e?.innerText ?? e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+              const q = (s, r = document) => r.querySelector(s);
+              if (!q('[data-component=chargeSummary]') && !q('[data-component=itemTitle]')) return null;
+              const summary = [...document.querySelectorAll('[data-component=chargeSummary] .od-line-item-row')]
+                .map(r => ({ label: t(q('.od-line-item-row-label', r)), amount: t(q('.od-line-item-row-content', r)) }));
+              const items = [...document.querySelectorAll('[data-component=itemTitle]')].map(title => {
+                const row = title.closest('.a-fixed-left-grid') ?? title.parentElement;
+                const box = title.closest('.a-box');
+                return {
+                  title: t(title),
+                  href: q('a', title)?.getAttribute('href') ?? null,
+                  seller: t(q('[data-component=orderedMerchant]', row)) || null,
+                  quantity: t(q('.od-item-view-qty', row)) || null,
+                  price: t(q('[data-component=unitPrice] .a-offscreen', row)) || t(q('[data-component=unitPrice]', row)) || null,
+                  status: t(box && q('[data-component=shipmentStatus]', box)) || null,
+                };
+              });
+              return JSON.stringify({
+                orderId: t(q('[data-component=orderId]')) || null,
+                orderDate: t(q('[data-component=orderDate]')) || null,
+                summary,
+                payment: t(q('[data-component=viewPaymentPlanSummaryWidget]')) || null,
+                items,
+                cancelled: t(q('[data-component=cancelled]')) || null,
+              });
+            }
+            """;
+        var json = await page.EvaluateAsync<string?>(script);
+        return json is null ? null : System.Text.Json.JsonSerializer.Deserialize<InvoiceData>(json, JsonFile.Options);
     }
 
     /// <summary>

@@ -92,6 +92,8 @@ public sealed record FoundOrder
     public IReadOnlyList<Charge> Charges { get; init; } = [];
     public IReadOnlyList<Refund> Refunds { get; init; } = [];
     public bool Cancelled { get; init; }
+    /// <summary>The site says it's been charged without listing the card charges (Amazon shows a final, not an estimated, total).</summary>
+    public bool Charged { get; init; }
     public string? ListSignature { get; init; }
     public string? InvoiceTempPath { get; init; }
 }
@@ -131,7 +133,7 @@ public static class Receipts
         if (o.Cancelled) return OrderStatus.Cancelled;
         var refunded = o.Refunds.Sum(r => r.Amount);
         if (o.Total > 0 && refunded >= o.Total) return OrderStatus.Refunded;
-        return o.Charges.Count > 0 ? OrderStatus.Charged : OrderStatus.Open;
+        return o.Charges.Count > 0 || o.Charged ? OrderStatus.Charged : OrderStatus.Open;
     }
 }
 
@@ -221,7 +223,15 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         order.Total = found.Total;
         order.Card = found.Card ?? order.Card;
         order.Charges = [.. found.Charges];
-        order.Refunds = [.. found.Refunds];
+        // A refund the site shows without a date keeps the date it was first seen.
+        var earlier = order.Refunds.ToList();
+        order.Refunds = found.Refunds.Select(r =>
+        {
+            if (r.Date != default) return r;
+            var seen = earlier.FirstOrDefault(e => e.Amount == r.Amount);
+            if (seen is not null) earlier.Remove(seen);
+            return r with { Date = seen?.Date ?? DateOnly.FromDateTime(now.LocalDateTime) };
+        }).ToList();
         order.Status = Receipts.StatusOf(found);
         order.ListSignature = found.ListSignature ?? order.ListSignature;
         order.LastReadUtc = now;

@@ -187,6 +187,103 @@ public sealed class ReceiptLogicTests
         Assert.Null(AmazonParsers.ParseInvoice(Invoice, "111-9999999-9999999"));
     }
 
+    // ---- The order summary page (2026), as its labelled parts read. Shapes from the live page; values made up.
+
+    private static InvoiceData Summary(string grandTotalLabel = "Grand Total:", params SummaryRow[] extra) => new()
+    {
+        OrderId = "111-0000000-0000002",
+        OrderDate = "November 15, 2026",
+        Payment = "Payment method Prime Visa •••• 1234 Earns 5% back on all items See terms and conditions View related transactions",
+        Items =
+        [
+            new("Paper towels, 6 rolls", "/dp/B000000001?ref_=ppx_printOD_title", "Sold by: Amazon.com", "3", "$5.00", "Delivered November 17"),
+            new("Shop vac filter", "/dp/B000000002?ref_=ppx_printOD_title", "Sold by: Example Parts Co", null, "$6.49", "Delivered November 17"),
+        ],
+        Summary =
+        [
+            new("Item(s) Subtotal:", "$21.49"),
+            new("Shipping & Handling:", "$2.39"),
+            new("Subscription saving:", "-$1.07"),
+            new("Free Shipping:", "-$2.39"),
+            new("Total before tax:", "$20.42"),
+            new("Estimated tax to be collected:", "$0.81"),
+            new(grandTotalLabel, "$21.23"),
+            .. extra,
+        ],
+    };
+
+    [Fact]
+    public void Reads_the_order_summary_page()
+    {
+        var o = AmazonParsers.ParseInvoiceData(Summary(extra: new SummaryRow("FSA or HSA eligible: (inc. tax and shipping)", "$21.23")), "111-0000000-0000002")!;
+        Assert.Equal(new DateOnly(2026, 11, 15), o.OrderDate);
+        Assert.Equal(("Paper towels, 6 rolls", "Amazon.com", 3, 5.00m, "B000000001"), (o.Items[0].Title, o.Items[0].Seller, o.Items[0].Quantity, o.Items[0].UnitPrice, o.Items[0].ProductId));
+        Assert.Equal(("Example Parts Co", 1, 6.49m), (o.Items[1].Seller, o.Items[1].Quantity, o.Items[1].UnitPrice));
+        // Every negative row above the total is a discount; the FSA note below it isn't money.
+        Assert.Equal((21.49m, 2.39m, 3.46m, 0.81m, 21.23m), (o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total));
+        Assert.Equal(o.Total, o.Subtotal + o.Shipping - o.Discount + o.Tax);
+        Assert.Equal("Prime Visa ending in 1234", o.Card);
+        Assert.Equal(OrderStatus.Charged, Receipts.StatusOf(o));
+        Assert.Empty(o.Refunds);
+    }
+
+    [Fact]
+    public void An_estimated_total_is_not_charged_yet_and_a_hold_is_not_money()
+    {
+        var o = AmazonParsers.ParseInvoiceData(Summary("Estimated Grand Total:", new SummaryRow("Temporary hold:", "$24.41")), "111-0000000-0000002")!;
+        Assert.Equal(21.23m, o.Total);
+        Assert.Equal(OrderStatus.Open, Receipts.StatusOf(o));
+    }
+
+    [Fact]
+    public void A_refund_row_is_a_refund_and_gift_cards_are_not_discounts()
+    {
+        var d = Summary(extra: new SummaryRow("Refund Total:", "$6.49"));
+        d.Summary.Insert(4, new SummaryRow("Gift Card Amount:", "-$5.00"));
+        var o = AmazonParsers.ParseInvoiceData(d, "111-0000000-0000002")!;
+        Assert.Equal(3.46m, o.Discount);
+        Assert.Equal(6.49m, Assert.Single(o.Refunds).Amount);
+    }
+
+    [Fact]
+    public void Fees_and_gift_wrap_count_with_shipping()
+    {
+        var d = Summary() with
+        {
+            Summary =
+            [
+                new("Item(s) Subtotal:", "$100.00"), new("Shipping & Handling:", "$0.00"), new("Gift Wrap:", "$3.00"),
+                new("Total before tax:", "$103.00"), new("Estimated tax to be collected:", "$7.00"),
+                new("CA Electronic Waste Recycling Fee", "$2.00"), new("Grand Total:", "$112.00"),
+            ],
+        };
+        var o = AmazonParsers.ParseInvoiceData(d, "111-0000000-0000002")!;
+        Assert.Equal((5.00m, 7.00m), (o.Shipping, o.Tax));
+        Assert.Equal(o.Total, o.Subtotal + o.Shipping - o.Discount + o.Tax);
+    }
+
+    [Fact]
+    public void An_order_paid_with_points_still_costs_what_it_cost()
+    {
+        var d = Summary() with
+        {
+            Summary =
+            [
+                new("Item(s) Subtotal:", "$100.00"), new("Shipping & Handling:", "$0.00"), new("Total before tax:", "$100.00"),
+                new("Estimated tax to be collected:", "$7.00"), new("Rewards Points:", "-$80.00"), new("Grand Total:", "$27.00"),
+            ],
+        };
+        var o = AmazonParsers.ParseInvoiceData(d, "111-0000000-0000002")!;
+        Assert.Equal((0m, 107.00m), (o.Discount, o.Total));
+    }
+
+    [Fact]
+    public void An_order_summary_for_another_order_is_not_read()
+    {
+        Assert.Null(AmazonParsers.ParseInvoiceData(Summary(), "111-9999999-9999999"));
+        Assert.Null(AmazonParsers.ParseInvoiceData(Summary() with { Items = [] }, "111-0000000-0000002"));
+    }
+
     [Fact]
     public void Receipt_accounts_are_checked_daily()
     {

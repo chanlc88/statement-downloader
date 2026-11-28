@@ -10,13 +10,112 @@ namespace StatementDownloader.Sites.Amazon;
 public sealed record ListedOrder(string OrderNumber, DateOnly OrderDate, decimal? Total, bool Cancelled, string Signature);
 
 /// <summary>
-/// Reads Amazon's pages from their text (as the browser renders it), not their markup, so small
-/// layout changes don't break it. Pure functions, tested with made-up samples.
+/// What the order summary page (Amazon's print view, 2026) shows, read from its labelled parts
+/// (<c>data-component</c> attributes) by the browser: the text of each part, not yet interpreted.
+/// </summary>
+public sealed record InvoiceData
+{
+    public string? OrderId { get; init; }
+    public string? OrderDate { get; init; }
+    /// <summary>The Order Summary rows in order: "Item(s) Subtotal:" "$58.98", "Free Shipping:" "-$1.00", …</summary>
+    public List<SummaryRow> Summary { get; init; } = [];
+    /// <summary>The payment method box, e.g. "Payment method Prime Visa •••• 1234 Earns 5% back…".</summary>
+    public string? Payment { get; init; }
+    public List<InvoiceItem> Items { get; init; } = [];
+    /// <summary>The cancellation notice, when the order (or part of it) was cancelled.</summary>
+    public string? Cancelled { get; init; }
+}
+
+public sealed record SummaryRow(string Label, string Amount);
+
+/// <param name="Href">The title's link, "/dp/&lt;ASIN&gt;?…".</param>
+/// <param name="Quantity">The badge on the picture; absent for one.</param>
+/// <param name="Status">The status of the shipment the item is in ("Delivered November 24", "Refunded"…).</param>
+public sealed record InvoiceItem(string Title, string? Href, string? Seller, string? Quantity, string? Price, string? Status);
+
+/// <summary>
+/// Reads Amazon's pages: the order list and old-style invoices from their text (as the browser
+/// renders it), the current order summary from its labelled parts. Pure functions, tested with
+/// made-up samples.
 /// </summary>
 public static partial class AmazonParsers
 {
     private const string DatePattern = @"[A-Z][a-z]+\.? \d{1,2}, \d{4}";
     private const string Money = @"-?\$\s?[\d,]+\.\d{2}";
+
+    /// <summary>
+    /// The order summary page. Rows above the grand total: the item subtotal, shipping, tax, and
+    /// any negative row is a discount (Free Shipping, Subscribe &amp; Save, coupons, multibuy).
+    /// "Estimated Grand Total" means it isn't charged yet. Rows below it (temporary holds, FSA/HSA
+    /// eligible) are notes, not money. Gift cards and points are ways of paying, not discounts.
+    /// Null when the page isn't this order's, or shows no items.
+    /// </summary>
+    public static FoundOrder? ParseInvoiceData(InvoiceData d, string expectedOrder, ListedOrder? listed = null)
+    {
+        if (d.OrderId is { Length: > 0 } id && !id.Contains(expectedOrder, StringComparison.Ordinal)) return null;
+        var date = (d.OrderDate is { } od ? Match(od, $"({DatePattern})") is { } p ? ParseDate(p) : null : null) ?? listed?.OrderDate;
+        if (date is null) return null;
+
+        var items = new List<FoundItem>();
+        foreach (var i in d.Items)
+        {
+            if (ParseMoney(i.Price ?? "") is not { } price || string.IsNullOrWhiteSpace(i.Title)) continue;
+            var qty = int.TryParse(Regex.Match(i.Quantity ?? "", @"\d+").Value, NumberStyles.None, CultureInfo.InvariantCulture, out var q) && q > 0 ? q : 1;
+            var seller = i.Seller is { } s ? Regex.Replace(s, @"^\s*Sold by\s*:?\s*", "", RegexOptions.IgnoreCase).Trim() : null;
+            var asin = i.Href is { } h && Regex.Match(h, @"/(?:dp|gp/product)/([A-Z0-9]{10})") is { Success: true } a ? a.Groups[1].Value : null;
+            items.Add(new FoundItem(Regex.Replace(i.Title, @"\s+", " ").Trim(), string.IsNullOrEmpty(seller) ? null : seller, qty, price, asin));
+        }
+        if (items.Count == 0 && string.IsNullOrWhiteSpace(d.Cancelled)) return null;
+
+        decimal? subtotal = null, total = null;
+        decimal shipping = 0, tax = 0, discount = 0, refunded = 0, paidOtherwise = 0;
+        var charged = true;
+        foreach (var row in d.Summary)
+        {
+            var label = Regex.Replace(row.Label, @"\s+", " ").Trim();
+            if (ParseMoney(row.Amount) is not { } amount) continue;
+            if (Regex.IsMatch(label, @"Grand Total", RegexOptions.IgnoreCase))
+            {
+                total = amount;
+                charged = !label.StartsWith("Estimated", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+            if (Regex.IsMatch(label, @"Refund", RegexOptions.IgnoreCase)) { refunded += Math.Abs(amount); continue; }
+            if (total is not null) continue;   // notes below the total
+            if (Regex.IsMatch(label, @"Item\(s\) Subtotal", RegexOptions.IgnoreCase)) subtotal = amount;
+            else if (Regex.IsMatch(label, @"Total before tax", RegexOptions.IgnoreCase)) { }
+            else if (Regex.IsMatch(label, @"\btax\b", RegexOptions.IgnoreCase)) tax += amount;
+            // Paid with a gift card or points: the grand total is what's left for the card, so this
+            // is added back to give what the order cost.
+            else if (Regex.IsMatch(label, @"Gift Card|Reward|Points|Promotional balance", RegexOptions.IgnoreCase)) paidOtherwise += Math.Abs(amount);
+            else if (amount < 0) discount += -amount;
+            // Shipping, and every other charge on the order: fees (e-waste recycling, bags), gift wrap.
+            else shipping += amount;
+        }
+
+        var pay = Regex.Replace(d.Payment ?? "", @"^\s*Payment methods?\s*", "", RegexOptions.IgnoreCase);
+        var card = Regex.Match(pay, @"([A-Z][A-Za-z.&' ]{1,30}?)\s*(?:[•*·]{2,}|ending in)\s*(\d{4})") is { Success: true } c
+            ? $"{c.Groups[1].Value.Trim()} ending in {c.Groups[2].Value}"
+            : null;
+        var cancelled = !string.IsNullOrWhiteSpace(d.Cancelled) && items.Count == 0 || listed?.Cancelled == true && (total ?? 0) == 0;
+        return new FoundOrder
+        {
+            OrderNumber = expectedOrder,
+            OrderDate = date.Value,
+            Items = items,
+            Subtotal = subtotal ?? items.Sum(i => i.UnitPrice * i.Quantity),
+            Shipping = shipping,
+            Discount = discount,
+            Tax = tax,
+            Total = (total ?? listed?.Total ?? 0) + paidOtherwise,
+            Card = card,
+            Charged = charged && !cancelled,
+            // The page doesn't say when a refund was made: the date it was first seen is used.
+            Refunds = refunded > 0 ? [new Refund(default, refunded, card)] : [],
+            Cancelled = cancelled,
+            ListSignature = listed?.Signature,
+        };
+    }
 
     [GeneratedRegex(@"\b(\d{3}-\d{7}-\d{7}|D\d{2}-\d{7}-\d{7})\b")]
     private static partial Regex OrderNumberRx();
