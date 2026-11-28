@@ -888,7 +888,27 @@ function settingsDirty() {
   return [...document.querySelectorAll("main [data-original], #drawer [data-original]")].some(changed);
 }
 
-function confirmDiscard() { return !settingsDirty() || confirm("Discard your unsaved changes?"); }
+/** The editor that's open: the drawer, or the account, base-folder or new-account editor on Settings. */
+function openEditor() {
+  if (drawer.open) return drawer;
+  if (editingRoot) return $("#rootCard");
+  return editingId ? document.querySelector("main .lrow.editing") : null;
+}
+const editorDirty = () => [...(openEditor()?.querySelectorAll("[data-original]") || [])].some(changed);
+
+/** Asks before closing the open editor over unsaved edits. Other edits on the page, such as Notifications, stay. */
+function confirmDiscard() { return !editorDirty() || confirm("Discard your unsaved changes?"); }
+
+/**
+ * Every way off the current page goes through here: a link, Back or Forward. Asks before losing any unsaved
+ * edits (the drawer's, or anything on Settings) and closes the drawer when leaving.
+ */
+function confirmLeave() {
+  const dirty = drawer.open ? editorDirty() : location.pathname === "/settings" && settingsDirty();
+  if (dirty && !confirm("Leave without saving your changes?")) return false;
+  if (drawer.open) closeDrawer();
+  return true;
+}
 
 function closeEditors() {
   if (editingId && editingId !== NEW) {
@@ -926,6 +946,7 @@ function cancelEdit() { if (!confirmDiscard()) return; if (drawer.open) closeDra
 const drawer = document.getElementById("drawer");
 /** Edits an account in a panel over the Accounts pages, with the same editor as Settings. */
 async function editInDrawer(id) {
+  drawerTrigger = document.activeElement;
   document.querySelectorAll("details.more[open]").forEach(m => m.open = false);
   try { settingsData = await api("/settings"); } catch (e) { return alert("Couldn't load the account's settings: " + errorText(e)); }
   const a = settingsData.accounts.find(x => x.id === id);
@@ -934,7 +955,7 @@ async function editInDrawer(id) {
   drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">Edit ${esc(a.name)}</h2><span class="muted">${esc(a.site)}</span>
       <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
     <div class="dbody"><div class="lrow editing">${editorHtml(a)}
-      <a class="more-link" href="/settings" data-nav onclick="closeDrawer()">All settings</a></div></div>
+      <a class="more-link" href="/settings" data-nav>All settings</a></div></div>
     <datalist id="folderSuggest"></datalist>
     <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}">`).join("")}</datalist>`;
   drawer.showModal();
@@ -942,7 +963,15 @@ async function editInDrawer(id) {
   input.focus(); input.setSelectionRange(input.value.length, input.value.length);
   suggestFolders(input.value);
 }
-function closeDrawer() { editingId = null; drawer.close(); drawer.innerHTML = ""; }
+let drawerTrigger = null;
+/** Closes the drawer and puts focus back where it was opened from (its menu, if the menu item is hidden now). */
+function closeDrawer() {
+  editingId = null; drawer.close(); drawer.innerHTML = "";
+  const t = drawerTrigger; drawerTrigger = null;
+  if (!t?.isConnected) return;
+  const target = t.closest("details.more:not([open])")?.querySelector("summary") || t;
+  target.focus();
+}
 // Esc asks before throwing away changes; a click on the backdrop closes like Cancel.
 drawer.addEventListener("cancel", e => { e.preventDefault(); cancelEdit(); });
 drawer.addEventListener("mousedown", e => { if (e.target === drawer) cancelEdit(); });
@@ -961,9 +990,19 @@ async function postSettings(body) {
 async function saveAccount(btn) {
   const row = document.querySelector(".lrow.editing");
   const id = editingId;
-  const error = await working(btn, "Saving…", () => postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
-    group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] })
-    .then(async err => err || await saveQuiet(id)));
+  let savedFields = false;
+  const error = await working(btn, "Saving…", async () => {
+    const err = await postSettings({ accounts: [{ id, folder: $("#f-folder").value, fileName: $("#f-file").value,
+      group: $("#f-group").value, tags: $("#f-tags").value.split(",").map(t => t.trim()).filter(Boolean), notify: $("#f-notify").checked }] });
+    if (err) return err;
+    savedFields = true;
+    return saveQuiet(id);
+  });
+  if (error && savedFields) {
+    // The fields were saved and only "Statements come" wasn't: only that one is still unsaved.
+    row.querySelectorAll("[data-original]:not(#f-quiet)").forEach(i => i.dataset.original = i.type === "checkbox" ? String(i.checked) : i.value);
+    return setMsg(row, `<span class="s-broken">Saved, except “Statements come”: ${esc(error)}</span>`);
+  }
   if (error) return setMsg(row, `<span class="s-broken">${esc(error)}</span>`);
   editingId = null;
   if (drawer.open) { closeDrawer(); return render(); }
@@ -1071,10 +1110,11 @@ async function refreshBadges() {
   } catch { }
 }
 
-let timer;
+let timer, shownUrl = location.pathname + location.search;
 async function render() {
   clearTimeout(timer);
   const p = location.pathname;
+  shownUrl = p + location.search;
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === p || (p.startsWith("/accounts") && a.getAttribute("href") === "/")));
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
@@ -1161,11 +1201,15 @@ document.addEventListener("click", e => {
   const a = e.target.closest("a[data-nav]");
   if (!a || e.metaKey || e.ctrlKey) return;
   e.preventDefault();
-  if (location.pathname === "/settings" && settingsDirty() && !confirm("Leave without saving your changes?")) return;
+  if (!confirmLeave()) return;
   history.pushState(null, "", a.getAttribute("href"));
   render();
 });
-window.addEventListener("popstate", render);
+// Back and Forward have already changed the address by now: keeping the edits puts the page's address back.
+window.addEventListener("popstate", () => {
+  if (!confirmLeave()) return history.pushState(null, "", shownUrl);
+  render();
+});
 render();
 </script>
 </body>
