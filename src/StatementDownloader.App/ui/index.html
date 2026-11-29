@@ -39,7 +39,8 @@
   a { color: var(--accent); }
   :where(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   header { display: flex; align-items: center; gap: 12px 24px; padding: 12px 24px; border-top: 4px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
-  header h1 { font-size: var(--fs-title); font-weight: 700; margin: 0; color: var(--brand); }
+  header h1 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-title); font-weight: 700; margin: 0; color: var(--brand); }
+  header .title-icon { flex: none; width: 1em; height: 1em; }
   nav { display: flex; flex-wrap: wrap; gap: 4px; }
   nav a { color: var(--muted); text-decoration: none; padding: 5px 9px; border-radius: 6px; font-weight: 500; }
   nav a:hover { background: var(--accent-surface); color: var(--brand); }
@@ -274,7 +275,13 @@
 </head>
 <body>
 <header>
-  <h1>Statement Downloader</h1>
+  <h1>
+    <svg class="title-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9l-7-7Z"/>
+      <path d="M13 3v7h7M12 12v6m-3-3 3 3 3-3"/>
+    </svg>
+    Statement Downloader
+  </h1>
   <nav>
     <a href="/" data-nav>Accounts</a>
     <a href="/review" data-nav>Review <span id="reviewBadge"></span></a>
