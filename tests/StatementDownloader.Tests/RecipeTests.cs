@@ -187,6 +187,20 @@ public class RecipeTests
             Assert.Contains(expected, ex.Message);
     }
 
+    [Theory]
+    [InlineData("Oct 11", "2026-11-29", "2026-10-11")]   // earlier this year
+    [InlineData("Dec 31", "2026-11-29", "2025-12-31")]   // more than a month ahead: last year
+    [InlineData("Dec 11", "2026-11-29", "2026-12-11")]   // within the month ahead
+    [InlineData("Dec 5", "2026-11-29", "2026-12-05")]    // a period that starts within the month
+    [InlineData("January 3", "2027-01-10", "2027-01-03")]
+    [InlineData("Dec 31", "2027-01-10", "2026-12-31")]   // across the new year
+    [InlineData("Smarch 3", "2027-01-10", null)]
+    public void Dates_without_a_year_take_the_nearest_recent_year(string text, string today, string? expected)
+    {
+        var d = RecipeRows.WithoutYear(text, DateOnly.Parse(today));
+        Assert.Equal(expected is null ? null : DateOnly.Parse(expected), d);
+    }
+
     [Fact]
     public void Patterns_can_be_one_string_or_a_list()
     {

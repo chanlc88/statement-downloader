@@ -141,7 +141,7 @@ so a failing sign-in can't loop.
 | `list.rows` | required | One element per document, usually `table tbody tr`. May use `{option}` placeholders, e.g. to keep one account's documents from a list that shows every account. |
 | `list.frame` | | The iframe the list is in. |
 | `list.wait` | `30s` | How long to wait for the first row. |
-| `list.date` | required | Where the document date is in a row (below). Rows without a readable date are skipped. |
+| `list.date` | required | Where the document date is in a row (below). Rows without a readable date are skipped. A month and day with no year ("Oct 11") gets the year that puts it within the last eleven months or the next month. |
 | `list.amount` | | Where the amount is, used when the PDF doesn't say. |
 | `list.link.selector` | the row | Element in the row that leads to the PDF. |
 | `list.link.attribute` | `href` | Attribute holding the URL. |

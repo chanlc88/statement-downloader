@@ -1,0 +1,64 @@
+# AT&T — home internet / wireless bills (att.com).
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: att
+name: AT&T (bills)
+kind: bill
+region: US
+website: https://www.att.com
+verified: 2026-11-29
+notes: >
+  User ID, then password; new devices get a code. Billing → See bill history lists bills by service
+  period ("Oct 11 - Nov 10", no year; the year is the recent one), eight to a page, newest first.
+  Opening a bill shows Download PDF, a menu of Regular PDF / Accessibility PDF. A bill is issued the
+  day before its period starts, so the newest bill is downloaded again on each check and recognised
+  by its issue date.
+
+signIn:
+  url: https://www.att.com/acctmgmt/signin
+  username: '#userID'
+  next: '#continueFromUserLogin'
+  password: "input[type=password]"
+  submit: "#signin, button[type=submit]"
+  signedIn: "a[href^='/acctmgmt/logout']"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://www.att.com/acctmgmt/billing/mybillingcenter
+    - click: "a[href='/acctmgmt/billing/billandpaymenthistory?filter=bill']"   # See bill history
+      timeout: 60s
+    - waitFor: "[data-testid=activity-list-container] [data-testid^=activityDetails_accordion_]"
+      timeout: 60s
+  list:
+    rows: "[data-testid=activity-list-container] > [data-testid^=history_activityDetails_accordion_]"
+    # "Bill Oct 11 - Nov 10 $60.23": the period's first day, and the amount.
+    date: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '([A-Z][a-z]{2} \d{1,2}(?:, \d{4})?) - ' }
+    amount: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '(-?\$[\d,]+\.\d{2})' }
+    expand: "[data-testid^=activityDetails_accordion_]"
+    link: { selector: "button[role=combobox]:has-text('Download PDF')" }
+    confirm: "li[role=option]:has-text('Regular PDF')"
+  download: click
+
+parse:
+  require: 'AT&T'
+  date: 'Issue Date: ([A-Z][a-z]{2} \d{1,2}, \d{4})'
+  dateFormats: ['MMM d, yyyy', 'MMM dd, yyyy']
+  accountNumber: 'Account Number: (\d{6,})'
+  # This bill's charges; "Total due" can include an unpaid balance.
+  amount: 'Total services (-?\$[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        A N OTHER 1 MAIN ST ANYTOWN GA 30000 Page: 1 of 2 Issue Date: Oct 10, 2027 Account Number:
+        123456789012 Total due $31.00 Account summary Your last bill $31.00 Payment, Oct 03 - Thank
+        you! -$31.00 Remaining balance $0.00 Service summary Internet Page 2 $31.00 Total services
+        $31.00 Total due $31.00 AT&T PO BOX 1 CAROL STREAM, IL
+      expect: { date: 2027-10-10, amount: 31.00, accountNumber: '123456789012' }
+    - text: 'Comcast Xfinity Bill Date Oct 10, 2027 Total due $31.00'
+      expect: null
+  rows:
+    - cells: ['Bill Oct 11, 2027 - Nov 10 $31.00', 'Bill Oct 11, 2027 - Nov 10 $31.00']
+      expect: { date: 2027-10-11, amount: 31.00, url: '' }
