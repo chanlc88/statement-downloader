@@ -30,7 +30,8 @@ public sealed class AccountRunner(
     UiLinks links,
     TimeProvider clock,
     ILoggerFactory loggers,
-    IReceiptStore? receipts = null)
+    IReceiptStore? receipts = null,
+    ReceiptClassifier? classifier = null)
 {
     private readonly ILogger _log = loggers.CreateLogger<AccountRunner>();
     public ActionRunner Actions => actions;
@@ -189,6 +190,16 @@ public sealed class AccountRunner(
             if (order.DetailsPending) pending++;
         }
 
+        // Classify what came in (and anything a failed categorizer left for this check).
+        var review = "";
+        if (classifier is not null && mode == RunMode.Full)
+        {
+            var c = await classifier.RunAsync(account.Id, ct: ct);
+            if (c.Ruled + c.Sent > 0) _log.LogInformation("{Account}: {Summary}", account.Id, c.Summary);
+            await UpdateCategorizerIssueAsync(account, c, ct);
+            if (c.ToReview > 0) review = $" {c.ToReview} item{(c.ToReview == 1 ? "" : "s")} to review.";
+        }
+
         if (added > 0 && !backfilled)
             await notify.NotifyAsync(new Notification
             {
@@ -197,7 +208,7 @@ public sealed class AccountRunner(
                 Title = $"{added} new order{(added == 1 ? "" : "s")} from {account.DisplayName}",
                 Message = $"{added} order{(added == 1 ? "" : "s")} totalling {addedTotal.ToString("C", CultureInfo.GetCultureInfo("en-US"))} recorded." +
                           (updated > 0 ? $" {updated} earlier order{(updated == 1 ? " was" : "s were")} updated." : "") +
-                          (pending > 0 ? $" {pending} order(s) need details. Use Sign in now to try again." : ""),
+                          (pending > 0 ? $" {pending} order(s) need details. Use Sign in now to try again." : "") + review,
                 Link = links.Receipts,
             }, ct);
 
@@ -209,7 +220,26 @@ public sealed class AccountRunner(
             : backfilled ? $"Signed in; {added} older order(s) recorded, {updated} updated.{left}"
             : added == 0 && updated == 0 ? $"Signed in; no new orders.{left}"
             : $"Signed in; {added} new order(s), {updated} updated.{left}";
-        return new(account.Id, state.Status, added, 0, summary) { Listed = mode == RunMode.Full };
+        return new(account.Id, state.Status, added, 0, summary + review) { Listed = mode == RunMode.Full };
+    }
+
+    public static string CategorizerIssueKey(string accountId) => $"categorizer:{accountId}";
+
+    /// <summary>One heads-up while the categorizer keeps failing for an account, resolved when it next works.</summary>
+    private Task UpdateCategorizerIssueAsync(AccountConfig account, ClassifyReport c, CancellationToken ct)
+    {
+        if (c.Error is not null)
+            return notify.RaiseAsync(CategorizerIssueKey(account.Id), new Notification
+            {
+                Level = NotificationLevel.HeadsUp,
+                AccountId = account.Id,
+                Title = $"{account.DisplayName}: couldn't get category suggestions",
+                Message = $"The categorizer failed: {c.Error} The items wait for you on the Receipts page, and it's tried again at the next check.",
+                Link = links.Receipts,
+            }, ct);
+        return c.CategorizerConfigured && c.Sent > 0
+            ? notify.ResolveAsync(CategorizerIssueKey(account.Id), $"{account.DisplayName}: category suggestions are working again.", ct)
+            : Task.CompletedTask;
     }
 
     private async Task<DocumentRecord?> FileDocumentAsync(AccountConfig account, FoundDocument found, List<KnownDocument> known, DateTimeOffset now, bool backfilled, CancellationToken ct)

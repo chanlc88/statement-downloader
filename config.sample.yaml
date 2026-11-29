@@ -61,6 +61,21 @@ notifications:
   digest: false          # true = collect info notifications into one daily email
   digestHour: 18
 
+# Receipt items are classified as personal, or business for an entity with an expense category.
+# Rules decide first, then the categorizer suggests, and you confirm (Receipts page or
+# `statement-downloader receipts review`). See docs/receipts/functional-spec.md §6.
+# receipts:
+#   entities: ["My Rental LLC", "Consulting"]   # default: the account groups
+#   defaultEntity: "My Rental LLC"              # the business most items are for
+#   categories: [Repairs, Supplies, Cleaning, Appliances, Tools, Office]
+#   categorize:                                 # optional; without it, rules and you decide
+#     command: pwsh
+#     args: ["-NoProfile", "-File", "/path/to/samples/categorize-claude.ps1"]
+#     timeoutMinutes: 5
+#     examples: 40                              # confirmed items sent along as examples
+#   autoConfirmRules: true                      # items a rule matches skip review
+#   reviewBelow: 1.0                            # 1.0: every AI suggestion is reviewed
+
 accounts:
   - id: dekalb-water
     name: DeKalb Water

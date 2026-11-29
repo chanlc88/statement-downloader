@@ -30,6 +30,8 @@ const string Usage = """
                                  Orders on record, with their items
       receipts export [--account <id>] [--year <yyyy>] [--month <m>] [--out <file.csv>]
                                  The same orders as CSV, one row per item (stdout without --out)
+    """ + ReceiptCommands.Usage + """
+
       secrets set-token [name]   Store a token in the OS credential store (default: the Bitwarden
                                  access token; any other name is usable as keychain:<name>)
       secrets test <reference>   Check that a secret reference resolves (prints no secret)
@@ -295,6 +297,9 @@ try
                 Console.WriteLine($"{orders.Count} order(s), {orders.Sum(o => o.Total - o.RefundTotal).ToString("C", us)} after refunds.");
                 return 0;
             }
+
+        case "receipts" when ReceiptCommands.Verbs.Contains(argList.ElementAtOrDefault(1)):
+            return await ReceiptCommands.RunAsync(services, argList);
 
         default:
             if (await AgentCommands.RunAsync(services, argList) is { } code) return code;

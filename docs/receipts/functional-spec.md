@@ -369,19 +369,19 @@ Receipt notifications go to the receipt account's group.
 | Phase | Scope |
 |---|---|
 | **1. Capture** (built) | Amazon receipt account, order and item records, invoice PDFs, re-reads and refunds, backfill, Receipts tab with read-only lists, CSV export of everything. See §14. |
-| **2. Classify** | Item states, rules, the categorizer contract and Claude sample, review actions, Make this a rule, notifications. |
+| **2. Classify** (built, command line) | Item states, rules, the categorizer contract and Claude sample, review actions, Make this a rule, notifications. See §15; the Receipts page's review controls come next. |
 | **3. Hand-off** | Actions on confirmed orders, the new tokens, changed-after-hand-off handling. |
 | Later | Matching orders to card-statement transactions SD already downloads. More stores. Receipts read from order-confirmation emails. |
 
-## 13. Open questions
+## 13. Decisions
 
-1. **Category list.** Should the defaults be IRS Schedule E (rental) categories, Schedule C, or
-   none, so you must define your own?
-2. **Entities.** Should they default to the account groups, or be a separate list from the
-   start?
-3. **Personal items.** Should personal items have categories too (e.g. household, gifts), or only
-   the purpose?
-4. **Auto-confirm.** Is confirming items a rule matched, without review, the right default?
+1. **Category list.** No defaults: you list your own categories (for example the ones your
+   accounting system uses), and with none listed nothing is suggested.
+2. **Entities.** They default to the account groups, and `receipts.entities` replaces them,
+   since a group such as "Personal" isn't a business. `defaultEntity` names the business most
+   items belong to.
+3. **Personal items** have only the purpose.
+4. **Auto-confirm.** Items a rule matches are confirmed without review (`autoConfirmRules: true`).
 
 ## 14. Phase 1 as built
 
@@ -408,3 +408,29 @@ Receipt notifications go to the receipt account's group.
 - **Not yet verified live.** The parsers follow Amazon's pages as they're known to look, but have
   only been tested on made-up samples. The first real run should be
   `assist amazon --capture`, which saves each page visited to diagnostics for checking.
+
+## 15. Phase 2 as built
+
+- **When.** After each receipt account's full check records its orders, its items still `new`
+  go through rules and then the categorizer. `receipts categorize` does the same on demand.
+- **What the categorizer is told**, beyond §7.1: `defaultEntity`, and for each item its `store`
+  (the account's name) and `storeEntity` (the account's group, when that's one of the listed
+  entities: a store used for one business). The Claude sample treats such items as that
+  business's unless they're clearly personal.
+- **Examples** are the newest items a person or a rule confirmed. Suggestions the categorizer
+  confirmed on its own (`reviewBelow` below 1.0) aren't sent back to it.
+- **Items** carry `classification`, `suggestion` and `confirmedBy` (`person`, `rule` or
+  `categorizer`). Rules are in `receipt-rules.json` with how many items each has matched.
+- **Notifications.** The new-orders message says how many items wait for review. A failing
+  categorizer raises one heads-up per account (`categorizer:<account>`), resolved when it next
+  answers.
+- **Command line.** `receipts categorize [--dry-run]`, `receipts review [--state …]`,
+  `receipts accept <item>… | --all`, `receipts set <item> --personal | --entity … --category …
+  [--rule seller|title[=text]|product]` (Make this a rule), `receipts ignore`, `receipts reset`,
+  `receipts rules list|add|remove`. Items are named `<account>:<order>#<line>`.
+- **CSV** gains Review, Purpose, Entity and Category columns (the confirmed classification, or the
+  suggestion waiting for review).
+- **Sample.** `samples/categorize-claude.ps1` runs `claude -p` with all tools off and a JSON
+  schema for the answer; `-Guidance <file>` adds your own notes and `-Model` picks the model.
+- **Not yet.** Review on the Receipts page (§9), the weekly "waiting for review" reminder, and the
+  "changed after confirmation" mark.

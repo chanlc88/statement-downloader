@@ -20,7 +20,39 @@ public sealed class AppConfig
     public NotificationConfig Notifications { get; set; } = new();
     /// <summary>Where sites email sign-in codes (optional; recipes with <c>signIn.emailCode</c> use it).</summary>
     public MailboxConfig? Mailbox { get; set; }
+    /// <summary>How receipt items are classified (business or personal, entity, category).</summary>
+    public ReceiptsConfig Receipts { get; set; } = new();
     public List<AccountConfig> Accounts { get; set; } = [];
+}
+
+/// <summary>The <c>receipts:</c> section: what items can be classified as, and the categorizer command.</summary>
+public sealed class ReceiptsConfig
+{
+    /// <summary>The businesses an item can belong to. Empty: the groups that accounts use.</summary>
+    public List<string> Entities { get; set; } = [];
+    /// <summary>The business most items belong to, for the categorizer to use when nothing points elsewhere.</summary>
+    public string? DefaultEntity { get; set; }
+    /// <summary>The expense categories a business item can have; the categorizer chooses only from these.</summary>
+    public List<string> Categories { get; set; } = [];
+    /// <summary>The command that suggests classifications (optional; without it, rules and you decide).</summary>
+    public CategorizeConfig? Categorize { get; set; }
+    /// <summary>Items a rule matches are confirmed without review.</summary>
+    public bool AutoConfirmRules { get; set; } = true;
+    /// <summary>Categorizer suggestions this confident or more are confirmed without review (1.0: none are).</summary>
+    public double ReviewBelow { get; set; } = 1.0;
+
+    /// <summary>The configured entities, or the account groups when none are listed.</summary>
+    public IReadOnlyList<string> EntitiesFor(AppConfig config) => Entities.Count > 0 ? Entities
+        : config.Accounts.Select(a => a.Group).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
+}
+
+public sealed class CategorizeConfig
+{
+    public string Command { get; set; } = "";
+    public List<string> Args { get; set; } = [];
+    public double TimeoutMinutes { get; set; } = 5;
+    /// <summary>How many recently confirmed items are sent along as examples.</summary>
+    public int Examples { get; set; } = 40;
 }
 
 public sealed class UiConfig
@@ -179,6 +211,11 @@ public static class ConfigLoader
         config.DocumentsRoot = ExpandHome(config.DocumentsRoot);
         config.Notifications ??= new();
         config.Notifications.Groups ??= [];
+        config.Receipts ??= new();
+        config.Receipts.Entities = (config.Receipts.Entities ?? []).Select(e => e.Trim()).Where(e => e.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        config.Receipts.Categories = (config.Receipts.Categories ?? []).Select(c => c.Trim()).Where(c => c.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        config.Receipts.DefaultEntity = string.IsNullOrWhiteSpace(config.Receipts.DefaultEntity) ? null : config.Receipts.DefaultEntity.Trim();
+        if (config.Receipts.Categorize is { } cat) cat.Args ??= [];
         foreach (var key in config.Notifications.Groups.Keys.ToList())
         {
             var g = config.Notifications.Groups[key] ??= new();
@@ -228,6 +265,16 @@ public static class ConfigLoader
         }
         if (config.Notifications.Groups.Keys.GroupBy(k => k.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(x => x.Count() > 1) is { } dup)
             errors.Add($"notifications.groups: '{dup.Key}' is listed more than once.");
+        var r = config.Receipts;
+        if (r.DefaultEntity is { } de && !r.EntitiesFor(config).Contains(de, StringComparer.OrdinalIgnoreCase))
+            errors.Add($"receipts.defaultEntity: '{de}' isn't one of the entities ({string.Join(", ", r.EntitiesFor(config))}).");
+        if (r.ReviewBelow is < 0 or > 1) errors.Add("receipts.reviewBelow must be between 0 and 1.");
+        if (r.Categorize is { } c)
+        {
+            if (string.IsNullOrWhiteSpace(c.Command)) errors.Add("receipts.categorize.command is required.");
+            if (c.TimeoutMinutes <= 0) errors.Add("receipts.categorize.timeoutMinutes must be more than 0.");
+            if (c.Examples < 0) errors.Add("receipts.categorize.examples can't be negative.");
+        }
         if (errors.Count > 0) throw new InvalidDataException("Config is not valid:\n  - " + string.Join("\n  - ", errors));
     }
 

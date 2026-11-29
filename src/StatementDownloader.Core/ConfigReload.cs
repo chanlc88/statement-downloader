@@ -22,6 +22,7 @@ public static class ConfigReload
 
         live.DocumentsRoot = fresh.DocumentsRoot;
         live.Mailbox = fresh.Mailbox;
+        live.Receipts = fresh.Receipts;
 
         var s = live.Schedule; var f = fresh.Schedule;
         s.PreflightDays = f.PreflightDays; s.ChecksPerDay = f.ChecksPerDay; s.OverdueGraceDays = f.OverdueGraceDays;

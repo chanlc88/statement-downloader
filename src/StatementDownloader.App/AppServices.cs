@@ -17,6 +17,8 @@ public sealed class AppServices : IDisposable
     public required IReadOnlyDictionary<string, ISiteFetcher> Sites { get; init; }
     public required IDocumentStore Documents { get; init; }
     public required IReceiptStore Receipts { get; init; }
+    public required IReceiptRuleStore ReceiptRules { get; init; }
+    public required ReceiptClassifier Classifier { get; init; }
     public required IAuthStateStore Auth { get; init; }
     public required IScheduleStateStore Schedule { get; init; }
     public required NotificationCenter Notify { get; init; }
@@ -48,7 +50,11 @@ public sealed class AppServices : IDisposable
         var notify = new NotificationCenter(NotificationChannels.Create(config.Notifications.Channels, secrets, Http),
             config.Notifications, config.Schedule, paths, clock, zone, loggers.CreateLogger<NotificationCenter>(), () => config.Accounts);
         var actionRunner = new ActionRunner(actions, secrets, documents, schedule, notify, links, clock, loggers);
-        var runner = new AccountRunner(config, paths, sites, secrets, auth, documents, schedule, actionRunner, notify, links, clock, loggers, receipts);
+        var receiptRules = new JsonReceiptRuleStore(paths);
+        // The categorizer is made from the config as it is at each run, so editing config.yaml takes effect without a restart.
+        var classifier = new ReceiptClassifier(config, receipts, receiptRules,
+            () => config.Receipts.Categorize is { } c ? new CommandCategorizer(c, paths.File("categorizer"), loggers.CreateLogger<CommandCategorizer>()) : null, clock);
+        var runner = new AccountRunner(config, paths, sites, secrets, auth, documents, schedule, actionRunner, notify, links, clock, loggers, receipts, classifier);
         var ticks = new TickRunner(config, paths, runner, documents, schedule, auth, notify, links, clock, zone, loggers.CreateLogger<TickRunner>());
 
         foreach (var a in config.Accounts.Where(a => !sites.ContainsKey(a.Site)))
@@ -57,7 +63,7 @@ public sealed class AppServices : IDisposable
         return new AppServices
         {
             Config = config, Paths = paths, Loggers = loggers, Secrets = secrets, Tokens = tokens, Sites = sites,
-            Documents = documents, Receipts = receipts, Auth = auth, Schedule = schedule, Notify = notify, Actions = actionRunner, Ticks = ticks,
+            Documents = documents, Receipts = receipts, ReceiptRules = receiptRules, Classifier = classifier, Auth = auth, Schedule = schedule, Notify = notify, Actions = actionRunner, Ticks = ticks,
             Links = links, UiKey = LoadOrCreateUiKey(paths),
         };
     }

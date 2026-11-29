@@ -1,6 +1,6 @@
 # Receipts — Architecture
 
-Status: Phase 1 built (see §11); classification and actions proposed · Last updated: 2026-11-28 · See also [functional-spec.md](functional-spec.md),
+Status: Phase 1 built (see §11); classification built for the command line (§12); actions proposed · Last updated: 2026-11-29 · See also [functional-spec.md](functional-spec.md),
 the main [architecture](../architecture.md)
 
 ## 1. Overview
@@ -262,8 +262,7 @@ Where the code differs from the design above:
   `FoundOrder`, `FoundItem`, `KnownOrder`, `Charge`, `Refund`, `Receipts.NeedsReread`,
   `Allocation`, `JsonReceiptStore`, `ReceiptRecorder` (the filer and merge, `ReceiptFiler` above)
   and `ReceiptCsv`. Items carry `Tax`, `Shipping`, `Discount` and `Refunded` shares, and `Amount`
-  is computed from them. `Classification` and `Suggestion` aren't there yet (phase 2). `ItemState`
-  is, and every item starts `New`.
+  is computed from them. Every item starts `New`; phase 2 adds its classification (§12).
 - **Kind.** `DocumentKind.Receipt` (`kind: receipt`), so messages say "receipts".
   `SchedulePlanner.Decide` checks a receipt account with an `auto` schedule once a day.
 - **Contract.** `SiteContext.KnownOrders`, `SiteResult.Orders` and `SiteResult.OrdersLeft`.
@@ -284,3 +283,20 @@ Where the code differs from the design above:
 - **Tests.** `ReceiptTests.cs`: allocation, re-read rules, status, CSV, Amazon parsers on
   made-up text, the daily schedule, `{order}` file names, and the flow through the real runner
   (new order, a re-read with a refund keeping the superseded PDF, a year backfill).
+
+## 12. Phase 2 as built
+
+- **Types.** `Core/Classification.cs`: `Purpose`, `SuggestionSource`, `Classification`,
+  `Suggestion`, `ReceiptRule`, `RuleEngine` (pure: `Match`, `Problem`, `Normalize`),
+  `IReceiptRuleStore` + `JsonReceiptRuleStore` (`receipt-rules.json`), the categorizer contract
+  (`CategorizerRequest`, `CategorizerResponse.Validate`, `ICategorizer`, `CategorizerException`)
+  and `ReceiptClassifier`. `OrderItem` gains `Classification`, `Suggestion` and `ConfirmedBy`.
+  `ReceiptsConfig` is `AppConfig.Receipts`, applied on config reload.
+- **Writes.** `IReceiptStore.UpdateAsync(orderId, change)` changes one order as it is on file,
+  under the file's lock. The classifier writes through it and only touches items still `New`, so
+  a decision made while the categorizer was running stands.
+- **Runner.** `AccountRunner` takes an optional `ReceiptClassifier` and runs it for the account
+  after recording a full check's orders, then raises or resolves `categorizer:<account>`.
+- **Command.** `Actions/CommandCategorizer`, built from the config at each run (no restart
+  needed). It runs in the data folder's `categorizer/` folder.
+- **Command line.** `App/ReceiptCommands.cs`.

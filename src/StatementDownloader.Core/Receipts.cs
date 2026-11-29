@@ -38,6 +38,12 @@ public sealed class OrderItem
     /// <summary>What the item cost in the end: line total plus its share of tax and shipping, less discounts and refunds.</summary>
     public decimal Amount => LineTotal + Tax + Shipping - Discount - Refunded;
     public ItemState State { get; set; }
+    /// <summary>The confirmed classification (set when <see cref="State"/> is <see cref="ItemState.Confirmed"/>).</summary>
+    public Classification? Classification { get; set; }
+    /// <summary>The last suggestion from a rule or the categorizer, kept after confirming.</summary>
+    public Suggestion? Suggestion { get; set; }
+    /// <summary>Who confirmed it: a person, a rule (auto-confirm), or a confident categorizer suggestion.</summary>
+    public SuggestionSource? ConfirmedBy { get; set; }
 }
 
 /// <summary>One purchase and everything known about it.</summary>
@@ -194,6 +200,8 @@ public interface IReceiptStore
 {
     Task<IReadOnlyList<OrderRecord>> GetAsync(string? accountId = null, CancellationToken ct = default);
     Task SaveAsync(OrderRecord order, CancellationToken ct = default);
+    /// <summary>Changes one order as it is on file now (read and written under the file's lock). False when there's no such order.</summary>
+    Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default);
 }
 
 public sealed class JsonReceiptStore(AppPaths paths) : IReceiptStore
@@ -211,6 +219,15 @@ public sealed class JsonReceiptStore(AppPaths paths) : IReceiptStore
         {
             var i = all.FindIndex(o => o.Id == order.Id);
             if (i >= 0) all[i] = order; else all.Add(order);
+        }, ct);
+
+    public Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default) =>
+        JsonFile.UpdateAsync<List<OrderRecord>, bool>(FilePath, all =>
+        {
+            var order = all.FirstOrDefault(o => o.Id == orderId);
+            if (order is null) return false;
+            change(order);
+            return true;
         }, ct);
 }
 
@@ -340,7 +357,8 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
 public static class ReceiptCsv
 {
     public static readonly string[] Columns =
-        ["Account", "Order", "Order date", "Status", "Card", "Job", "Title", "Seller", "Quantity", "Unit price", "Line total", "Tax", "Shipping", "Discount", "Refunded", "Amount", "File"];
+        ["Account", "Order", "Order date", "Status", "Card", "Job", "Title", "Seller", "Quantity", "Unit price", "Line total", "Tax", "Shipping", "Discount", "Refunded", "Amount",
+         "Review", "Purpose", "Entity", "Category", "File"];
 
     public static string Write(IEnumerable<OrderRecord> orders, Func<string, string>? accountName = null)
     {
@@ -353,12 +371,17 @@ public static class ReceiptCsv
             var file = o.Path is null ? "" : System.IO.Path.GetFileName(o.Path);
             if (o.Items.Count == 0)
             {
-                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", o.Job ?? "", "", "", "", "", M(o.Subtotal), M(o.Tax), M(o.Shipping), M(o.Discount), M(o.RefundTotal), M(o.Total - o.RefundTotal), file);
+                Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", o.Job ?? "", "", "", "", "", M(o.Subtotal), M(o.Tax), M(o.Shipping), M(o.Discount), M(o.RefundTotal), M(o.Total - o.RefundTotal), "", "", "", "", file);
                 continue;
             }
             foreach (var i in o.Items)
+            {
+                // The confirmed classification, or else the suggestion still waiting for review.
+                var c = i.Classification ?? (i.State == ItemState.Suggested ? i.Suggestion?.Value : null);
                 Row(sb, account, o.OrderNumber, o.OrderDate.ToString("yyyy-MM-dd"), Word(o.Status), o.Card ?? "", o.Job ?? "", i.Title, i.Seller ?? "",
-                    i.Quantity.ToString(CultureInfo.InvariantCulture), M(i.UnitPrice), M(i.LineTotal), M(i.Tax), M(i.Shipping), M(i.Discount), M(i.Refunded), M(i.Amount), file);
+                    i.Quantity.ToString(CultureInfo.InvariantCulture), M(i.UnitPrice), M(i.LineTotal), M(i.Tax), M(i.Shipping), M(i.Discount), M(i.Refunded), M(i.Amount),
+                    i.State.ToString().ToLowerInvariant(), c?.Purpose.ToString().ToLowerInvariant() ?? "", c?.Entity ?? "", c?.Category ?? "", file);
+            }
         }
         return sb.ToString();
     }
