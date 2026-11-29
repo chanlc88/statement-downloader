@@ -67,6 +67,11 @@ public sealed class SignInRecipe
     /// e.g. "verify with: Email / Password" — the Password option.
     /// </summary>
     public string? Choose { get; set; }
+    /// <summary>
+    /// A remembered user ID the site offers in place of the username field ("Select user ID"):
+    /// clicked to go on to the password.
+    /// </summary>
+    public string? SavedUser { get; set; }
     /// <summary>Selector present only when signed in (a Log out link, the account menu…).</summary>
     public string SignedIn { get; set; } = "";
     /// <summary>Names of the cookies that hold the sign-in, for "remembered until". Default: all persistent cookies.</summary>
@@ -166,6 +171,11 @@ public sealed class ListRecipe
     /// <c>xpath=following-sibling::tr[1]//a</c> to reach into that panel.
     /// </summary>
     public string? Expand { get; set; }
+    /// <summary>
+    /// The list's "next page" control, for lists split into pages (newest first). Older pages are
+    /// read only while the wanted documents could be on them.
+    /// </summary>
+    public string? Next { get; set; }
     /// <summary>
     /// Element in the row that opens a separate details page holding the link (the link selector is
     /// then looked up on that page). After each document the browser goes back to the list.

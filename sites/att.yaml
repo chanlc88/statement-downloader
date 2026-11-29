@@ -8,7 +8,7 @@ website: https://www.att.com
 verified: 2026-11-29
 notes: >
   User ID, then password; new devices get a code. Billing → See bill history lists bills by service
-  period ("Oct 11 - Nov 10", no year; the year is the recent one), eight to a page, newest first.
+  period ("Oct 11 - Nov 10", no year; the year is the recent one), eight to a page, newest first (older pages are read when filling gaps).
   Opening a bill shows Download PDF, a menu of Regular PDF / Accessibility PDF. A bill is issued the
   day before its period starts, so the newest bill is downloaded again on each check and recognised
   by its issue date.
@@ -17,6 +17,8 @@ signIn:
   url: https://www.att.com/acctmgmt/signin
   username: '#userID'
   next: '#continueFromUserLogin'
+  # A browser that signed in before is offered the remembered user ID instead of the field.
+  savedUser: '#savedUserUserButton0'
   password: "input[type=password]"
   submit: "#signin, button[type=submit]"
   signedIn: "a[href^='/acctmgmt/logout']"
@@ -36,6 +38,7 @@ documents:
     date: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '([A-Z][a-z]{2} \d{1,2}(?:, \d{4})?) - ' }
     amount: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '(-?\$[\d,]+\.\d{2})' }
     expand: "[data-testid^=activityDetails_accordion_]"
+    next: "[data-comp=pagination-duc] a[aria-label=next]"
     link: { selector: "button[role=combobox]:has-text('Download PDF')" }
     confirm: "li[role=option]:has-text('Regular PDF')"
   download: click

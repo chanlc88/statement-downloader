@@ -117,6 +117,7 @@ quotes'` so backslashes need no escaping.
 | `url` | yes | `https://` page to open. Shows the sign-in form, or the signed-in page when the browser profile is remembered. |
 | `username`, `password`, `submit` | yes | The form fields and the button. |
 | `next` | | Button to click between username and password, for two-page sign-ins. |
+| `savedUser` | | A remembered user ID the site offers instead of the username field ("Select user ID"): clicked to go on to the password. |
 | `choose` | | With `next`: something to click when it shows instead of the password field, e.g. the Password option of a "verify with: Email / Password" choice. |
 | `signedIn` | yes | Something that exists only when signed in (a Log out link, the account menu). The app also treats a visible password field as "not signed in". |
 | `rememberCookies` | | Names of the cookies that keep you signed in, for the "remembered until" date. Default: all persistent cookies for the site. |
@@ -141,12 +142,13 @@ so a failing sign-in can't loop.
 | `list.rows` | required | One element per document, usually `table tbody tr`. May use `{option}` placeholders, e.g. to keep one account's documents from a list that shows every account. |
 | `list.frame` | | The iframe the list is in. |
 | `list.wait` | `30s` | How long to wait for the first row. |
-| `list.date` | required | Where the document date is in a row (below). Rows without a readable date are skipped. A month and day with no year ("Oct 11") gets the year that puts it within the last eleven months or the next month. |
+| `list.date` | required | Where the document date is in a row (below). Rows without a readable date are skipped. A month and day with no year ("Oct 11") gets the year that puts it within the eleven months before the row above it (today, for the first row) or the month after; lists like that are expected newest first. |
 | `list.amount` | | Where the amount is, used when the PDF doesn't say. |
 | `list.link.selector` | the row | Element in the row that leads to the PDF. |
 | `list.link.attribute` | `href` | Attribute holding the URL. |
 | `list.link.pattern` | | Regex to pull the URL out of the attribute (e.g. from an `onclick`). |
 | `list.details` | | Element in the row that opens a separate details page holding the document's link: `link` is then looked up on that page, and the browser goes back to the list after each document. See [`sites/roswell-utilities.yaml`](../sites/roswell-utilities.yaml). |
+| `list.next` | | The list's "next page" control, for lists split into pages, newest first. Later pages are read only while the documents wanted could be on them (filling gaps older than the first page), and stop at a disabled control (`disabled` or `aria-disabled="true"`). See [`sites/att.yaml`](../sites/att.yaml). |
 | `list.confirm` | | With `download: click`: an element on the page to click after the link, when the link opens a dialog (for example a file-type choice) whose button starts the download. |
 | `list.open` | | An element on the page to click when a row's link isn't visible — for a list shown in a picker that closes once a document is chosen, so it's opened again for the next one. |
 | `list.settle` | | With `list.confirm`: how long to wait between clicking the link and the confirm button, so the chosen document has loaded (e.g. `4s`). |

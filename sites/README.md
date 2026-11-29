@@ -6,7 +6,7 @@ app, and each file's `tests:` samples run with `dotnet test`.
 | Recipe | Site | Last verified |
 |---|---|---|
 | [american-express](american-express.yaml) | American Express personal card statements, several cards on one login (a Chrome window; a code on new devices) | 2026-11-27 |
-| [att](att.yaml) | AT&T bills, the last eight (a Chrome window; a code on new devices) | 2026-11-29 |
+| [att](att.yaml) | AT&T bills (a Chrome window; a puzzle and a code on new devices) | 2026-11-29 |
 | [bank-of-america](bank-of-america.yaml) | Bank of America bank and credit card statements (a Chrome window; a code on new devices) | 2026-11-25 |
 | [capital-one](capital-one.yaml) | Capital One credit card statements, Discover cards included, several cards on one login (a Chrome window; a code on new devices) | 2026-11-27 |
 | [chase](chase.yaml) | Chase bank and credit card statements (a visible window; a code on new devices) | 2026-11-20 |

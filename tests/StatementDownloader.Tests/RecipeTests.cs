@@ -195,6 +195,7 @@ public class RecipeTests
     [InlineData("January 3", "2027-01-10", "2027-01-03")]
     [InlineData("Dec 31", "2027-01-10", "2026-12-31")]   // across the new year
     [InlineData("Smarch 3", "2027-01-10", null)]
+    [InlineData("Dec 11", "2026-01-11", "2025-12-11")]   // read against the row above it (Jan 11): last December
     public void Dates_without_a_year_take_the_nearest_recent_year(string text, string today, string? expected)
     {
         var d = RecipeRows.WithoutYear(text, DateOnly.Parse(today));

@@ -35,7 +35,7 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
     {
         // Each checked on its own: a selector that steps into a frame (`a >> internal:control=enter-frame >> b`)
         // can't be joined into a comma list or an Or.
-        var any = new[] { S.SignedIn, S.Username, S.Password }.Select(x => page.Locator(x).First).ToList();
+        var any = new[] { S.SignedIn, S.Username, S.Password, S.SavedUser }.OfType<string>().Select(x => page.Locator(x).First).ToList();
         var until = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < until)
         {
@@ -46,13 +46,26 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
     }
 
     // A site that remembers the user ID may show only the password (the ID as a masked choice).
+    // A site may also offer a remembered user ID to pick instead of the username field.
     protected override async Task<bool> HasSignInFormAsync(IPage page, CancellationToken ct) =>
-        await page.Locator(S.Username).First.IsVisibleAsync() || await page.Locator(S.Password).First.IsVisibleAsync();
+        await page.Locator(S.Username).First.IsVisibleAsync() || await page.Locator(S.Password).First.IsVisibleAsync()
+        || (S.SavedUser is { } saved && await page.Locator(saved).First.IsVisibleAsync());
 
     protected override async Task SubmitSignInAsync(IPage page, SiteCredential credential, CancellationToken ct, bool submit = true)
     {
         var username = page.Locator(S.Username).First;
         if (await username.IsVisibleAsync()) await username.FillAsync(credential.Username);
+        else if (S.SavedUser is { } saved && await page.Locator(saved).First.IsVisibleAsync())
+        {
+            // Pick the remembered user ID; the password (or a verification choice) comes next.
+            await page.Locator(saved).First.ClickAsync();
+            // Picking it can bring up a human check instead of the password: leave that to the person.
+            if (!await WaitForPasswordAsync(page, ct)) return;
+            await page.Locator(S.Password).First.FillAsync(credential.Password);
+            if (!submit) return;
+            await page.Locator(S.Submit).First.ClickAsync();
+            return;
+        }
         if (!submit)
         {
             // Fill what's showing; the person goes on (a two-page form's password is filled when it appears).
@@ -63,22 +76,29 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         if (S.Next is { } next && await page.Locator(next).First.IsVisibleAsync())
         {
             await page.Locator(next).First.ClickAsync();
-            var password = page.Locator(S.Password).First;
-            if (S.Choose is { } choose)
-            {
-                // The site may ask how to verify before showing the password field.
-                var option = page.Locator(choose).First;
-                var until = DateTime.UtcNow.AddSeconds(20);
-                while (DateTime.UtcNow < until && !await Quietly(() => password.IsVisibleAsync()))
-                {
-                    if (await Quietly(() => option.IsVisibleAsync())) { await option.ClickAsync(); break; }
-                    await Task.Delay(250, ct);
-                }
-            }
-            await password.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 });
+            if (!await WaitForPasswordAsync(page, ct))
+                throw new TimeoutException($"No password field ('{S.Password}') after '{next}'.");
         }
         await page.Locator(S.Password).First.FillAsync(credential.Password);
         await page.Locator(S.Submit).First.ClickAsync();
+    }
+
+    /// <summary>Waits for the password field, first clicking <c>choose</c> if the site asks how to verify; false if it doesn't come.</summary>
+    private async Task<bool> WaitForPasswordAsync(IPage page, CancellationToken ct)
+    {
+        var password = page.Locator(S.Password).First;
+        if (S.Choose is { } choose)
+        {
+            var option = page.Locator(choose).First;
+            var until = DateTime.UtcNow.AddSeconds(20);
+            while (DateTime.UtcNow < until && !await Quietly(() => password.IsVisibleAsync()))
+            {
+                if (await Quietly(() => option.IsVisibleAsync())) { await option.ClickAsync(); break; }
+                await Task.Delay(250, ct);
+            }
+        }
+        try { await password.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 }); return true; }
+        catch (TimeoutException) { return false; }
     }
 
     private const string CodeFieldDefault =
@@ -137,8 +157,21 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         bool Wanted(DateOnly date) => ctx.Backfill is { } ranges ? ranges.Any(r => r.Contains(date)) : date > newest;
 
         var found = new List<FoundDocument>();
-        var first = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: true);
+        var anchor = new YearAnchor();
+        var first = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: true, anchor);
         var oldest = first.Oldest;
+
+        // Lists split into pages, newest first: turn pages while the wanted documents could be older
+        // than the oldest one seen so far.
+        if (d.List.Next is { } nextSelector)
+            for (var pageNo = 2; pageNo <= MaxPages && oldest is { } seen && (ctx.Backfill is { } ranges ? ranges.Any(r => r.From < seen) : newest < seen); pageNo++)
+            {
+                if (!await NextPageAsync(page, nextSelector, ctx)) break;
+                var listed = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: false, anchor);
+                ctx.Log.LogInformation("{Site}: page {Page} lists {Count} {Kind}(s)", SiteId, pageNo, listed.Dates.Count, recipe.Kind);
+                if (listed.Oldest is not { } o || o >= seen) break;
+                oldest = o;
+            }
 
         // Sites that list one year at a time: switch to each missing year the first list didn't show.
         if (ctx.Backfill is { } missing && d.Years is { } yearSteps)
@@ -163,6 +196,32 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
             else ctx.Log.LogInformation("{Site}: none of the missing {Kind}s are listed (oldest listed: {Oldest})", SiteId, recipe.Kind, oldest);
         }
         return new(found, oldest);
+    }
+
+    private const int MaxPages = 20;
+
+    /// <summary>Clicks the list's next-page control and waits for the rows to change; false on the last page.</summary>
+    private async Task<bool> NextPageAsync(IPage page, string nextSelector, SiteContext ctx)
+    {
+        var list = recipe.Documents.List;
+        var next = In(page, list.Frame, RecipeOptions.Fill(nextSelector, ctx.Account.SiteOptions, ctx.Account.Id)!).First;
+        if (!await Quietly(() => next.IsVisibleAsync()) || !await Quietly(() => next.IsEnabledAsync())
+            || await Quietly(() => next.GetAttributeAsync("aria-disabled", new LocatorGetAttributeOptions { Timeout = 2000 })) == "true")
+            return false;
+        var rows = In(page, list.Frame, RecipeOptions.Fill(list.Rows, ctx.Account.SiteOptions, ctx.Account.Id)!);
+        var before = await Quietly(() => rows.AllInnerTextsAsync());
+        await next.ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
+        await SettleAsync(page);
+        // The page has turned once the rows read differently.
+        var until = DateTime.UtcNow + Durations.Parse(list.Wait);
+        while (DateTime.UtcNow < until)
+        {
+            var now = await Quietly(() => rows.AllInnerTextsAsync());
+            if (now is { Count: > 0 } && (before is null || !now.SequenceEqual(before))) return true;
+            await Task.Delay(500);
+        }
+        ctx.Log.LogInformation("{Site}: the next page didn't load", SiteId);
+        return false;
     }
 
     private async Task RunStepsAsync(IPage page, List<StepRecipe> steps, IReadOnlyDictionary<string, string> options, SiteContext ctx, string label)
@@ -195,9 +254,16 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
     /// Reads the list on the page and downloads the wanted documents in it into <paramref name="found"/>.
     /// With <paramref name="required"/> false, an empty list (a year with no documents) isn't an error.
     /// </summary>
+    /// <summary>
+    /// The date a list's next year-less date ("Oct 11") is read against: today at first, then the
+    /// row above it, so a newest-first list that runs into earlier years (across pages too) gets them right.
+    /// </summary>
+    private sealed class YearAnchor { public DateOnly Value = DateOnly.FromDateTime(DateTime.Today); }
+
     private async Task<ListRead> ReadListAsync(IPage page, IBrowserContext browser, SiteContext ctx, Func<DateOnly, bool> wanted,
-        HashSet<string> known, List<FoundDocument> found, bool required)
+        HashSet<string> known, List<FoundDocument> found, bool required, YearAnchor? anchor = null)
     {
+        anchor ??= new YearAnchor();
         var d = recipe.Documents;
         var list = d.List;
         string rowsSelector;
@@ -222,8 +288,10 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
                 list.Amount is { } a ? await FieldTextAsync(row, a, cells) : null,
                 await Quietly(() => linkElement.GetAttributeAsync(list.Link.Attribute, new LocatorGetAttributeOptions { Timeout = 2000 })),
                 recipe.Parse.DateFormats,
-                clickToDownload: byClick);
+                clickToDownload: byClick,
+                today: anchor.Value);
             if (listed is null) continue;
+            anchor.Value = listed.Date;
             dates.Add(listed.Date);
             if (wanted(listed.Date)) candidates.Add((listed, row, linkElement));
         }

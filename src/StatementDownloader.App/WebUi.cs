@@ -242,8 +242,9 @@ public static class WebUi
 
         write.MapPost("/accounts/{id}/check", (string id, AppServices s, RunTracker runs) => StartRun(s, runs, id, interactive: false));
         write.MapPost("/accounts/{id}/assist", (string id, AppServices s, RunTracker runs) => StartRun(s, runs, id, interactive: true));
-        // Fill gaps in the history: every missing document, or one year's (?year=2021).
-        write.MapPost("/accounts/{id}/fill", (string id, int? year, AppServices s, RunTracker runs) => StartFill(s, runs, id, year));
+        // Fill gaps in the history: every missing document, or one year's (?year=2021). ?assist=true opens
+        // the window for you to sign in, as `fill --assist` does.
+        write.MapPost("/accounts/{id}/fill", (string id, int? year, bool? assist, AppServices s, RunTracker runs) => StartFill(s, runs, id, year, assist == true));
 
         // What the person says about a missing document: myself (I'll get it), none (there was no
         // document), or clear.
@@ -427,7 +428,7 @@ public static class WebUi
         return Results.Accepted(value: new { started = true, runId });
     }
 
-    private static IResult StartFill(AppServices s, RunTracker runs, string id, int? year)
+    private static IResult StartFill(AppServices s, RunTracker runs, string id, int? year, bool assist = false)
     {
         var account = s.Account(id);
         if (Logins.Siblings(s.Config, account).Any(x => runs.Running.ContainsKey(x.Id)))
@@ -441,7 +442,7 @@ public static class WebUi
             {
                 // Like Check now, it opens the window for you when the site needs you there.
                 var auth = await s.Auth.GetAsync(account.Id);
-                var interactive = s.Sites.GetValueOrDefault(account.Site)?.NeedsPerson == true || auth.Status == AuthStatus.NeedsAssist;
+                var interactive = assist || s.Sites.GetValueOrDefault(account.Site)?.NeedsPerson == true || auth.Status == AuthStatus.NeedsAssist;
                 if (interactive) runs.Running[account.Id] = ("fill-assist", DateTimeOffset.UtcNow);
                 var outcome = await s.Ticks.FillGapsAsync(account, year, interactive);
                 runs.LastReports[account.Id] = (runId, new RunReport(account.Id, auth.Status, outcome.Found, 0, outcome.Message));
