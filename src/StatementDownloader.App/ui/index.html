@@ -88,9 +88,15 @@
   .hint { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
   .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip, .tag { border-radius: 999px; background: var(--chip); color: var(--chip-text); font-weight: 600; }
+  .chip, .tag { border-radius: 999px; background: color-mix(in srgb, var(--tag-color, var(--chip)) 10%, var(--chip)); color: var(--tag-color, var(--chip-text)); font-weight: 600; }
+  [data-tag="bank" i] { --tag-color: light-dark(#24577b, #add3f3); }
+  [data-tag="credit-card" i] { --tag-color: light-dark(#096055, #a0dfce); }
+  [data-tag="receipts" i] { --tag-color: light-dark(#853f24, #f4bc9d); }
+  [data-tag="insurance" i] { --tag-color: light-dark(#4d5b2a, #c7d79f); }
+  [data-tag="mortgage" i] { --tag-color: light-dark(#604d67, #d6c0df); }
+  [data-tag="utility" i] { --tag-color: light-dark(#735409, #f0d080); }
   .chip { font-size: var(--fs-small); padding: 3px 10px; }
-  .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .chip[aria-pressed="true"] { background: var(--tag-color, var(--accent)); color: var(--on-accent); }
   .tag { display: inline-block; font-size: var(--fs-micro); padding: 1px 7px; margin-left: 4px; }
   .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 26px 0 6px; padding: 8px 14px; border-radius: 8px; background: var(--accent-surface); color: var(--brand); cursor: pointer; user-select: none; }
   .group-head:first-child { margin-top: 4px; }
@@ -385,7 +391,7 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem("sd:" + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem("sd:" + k, JSON.stringify(v)); } catch { } },
 };
-const tagsHtml = tags => (tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join("");
+const tagsHtml = tags => (tags || []).map(t => `<span class="tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("");
 
 /** Groups items by .group (alphabetical, ungrouped last). Returns [[name, items]]. */
 function byGroup(items) {
@@ -566,7 +572,7 @@ async function renderDashboard() {
       ${allTags.length ? `<div class="chips"><span class="muted small">Show:</span>
       ${allTags.map(t => {
         const selected = dashTags.includes(t);
-        return `<button class="chip" aria-pressed="${selected}" onclick="toggleDashTag('${esc(t)}')">${selected ? '<span aria-hidden="true">✓ </span>' : ""}${esc(t)}</button>`;
+        return `<button class="chip" data-tag="${esc(t)}" aria-pressed="${selected}" onclick="toggleDashTag('${esc(t)}')">${selected ? '<span aria-hidden="true">✓ </span>' : ""}${esc(t)}</button>`;
       }).join("")}
       ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" class="small">clear</a>` : ""}</div>` : ""}</div>
     <div class="empty" id="noMatch" hidden>No accounts match your search.</div>`;
@@ -1227,7 +1233,7 @@ function editorTags() {
 
 function tagPicker(current) {
   const others = (settingsData.tags || []).filter(t => !(current || []).includes(t));
-  return others.length ? `<div class="chips" style="margin-top:6px">${others.map(t => `<button type="button" class="chip" onclick="addTag('${esc(t)}')">+ ${esc(t)}</button>`).join("")}</div>` : "";
+  return others.length ? `<div class="chips" style="margin-top:6px">${others.map(t => `<button type="button" class="chip" data-tag="${esc(t)}" onclick="addTag('${esc(t)}')">+ ${esc(t)}</button>`).join("")}</div>` : "";
 }
 function addTag(t) {
   const input = $("#f-tags");
