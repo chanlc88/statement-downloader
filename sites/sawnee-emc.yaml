@@ -1,0 +1,69 @@
+# Sawnee EMC, north Georgia electric co-op — bills from its NISC SmartHub portal (sawnee.smarthub.coop).
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: sawnee-emc
+name: Sawnee EMC (GA electric)
+kind: bill
+region: US-GA
+website: https://www.sawnee.coop
+verified: 2026-11-29
+notes: >
+  SmartHub, an Angular app: Bill & Pay → Billing History is a table of bills (Billing Date, Total
+  Due, View Bill) for every account on the login, ten to a page; the page size is set to 100 so
+  all of them show. View Bill opens the PDF in a new tab. Reach the list through the menu —
+  SmartHub pages opened by their address can stay blank. Set siteOptions.account to the
+  10-digit account number; only that account's rows are read, and a PDF for another account is
+  never filed under it.
+
+options:
+  account: The account number, e.g. "1234567001".
+
+signIn:
+  url: https://sawnee.smarthub.coop/ui/#/login
+  username: "mat-form-field input[type=text]"
+  password: "mat-form-field input[type=password]"
+  submit: "button[type=submit]:has-text('Sign In')"
+  signedIn: "button:has-text('Sign Out')"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - click: "button:has-text('BILL & PAY')"
+    - click: "a[href='#/billingHistory']"
+    - waitFor: "mat-row a[data-cy=viewBillLink]"
+      timeout: 60s
+    - select: '#paginator-page-size'
+      option: '100'
+      optional: true
+    - waitFor: "mat-row:has-text('{account}') a[data-cy=viewBillLink]"
+      timeout: 30s
+  list:
+    rows: "mat-row:has-text('{account}')"
+    date: { selector: "[data-label='Billing Date']", pattern: '(\d{2}/\d{2}/\d{4})' }
+    amount: { selector: "[data-label='Total Due']", pattern: '(-?\$[\d,]+\.\d{2})' }
+    link: { selector: 'a[data-cy=viewBillLink]' }
+  download: popup
+
+parse:
+  require: 'Sawnee EMC'
+  date: 'Billing Date (\d{2}/\d{2}/\d{4})'
+  dateFormats: ['MM/dd/yyyy']
+  accountNumber: 'Account Number:? (\d{6,})'
+  accountOption: account
+  # This period's charges, not the total due (which can include a past balance).
+  amount: 'Current Charges \(see reverse side for details\) (-?\$[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        Sawnee EMC 543 Atlanta Highway Cumming, GA Account Number: 1234567001 A N OTHER 1 MAIN ST
+        Pay on or Before Amount Due 04/16/2027 $31.00 Billing Date 03/26/2027 Due Date 04/16/2027
+        Total Amount Due $31.00 Previous Balance $12.00 Payment Received - Thank You -$12.00 Balance
+        Forward $0.00 Current Billing Current Charges (see reverse side for details) $31.00
+      expect: { date: 2027-03-26, amount: 31.00, accountNumber: '1234567001' }
+    - text: 'Georgia Power Bill Date 03/26/2027 Total Amount Due $31.00'
+      expect: null
+  rows:
+    - cells: ['03/26/2027', '$31.00']
+      expect: { date: 2027-03-26, amount: 31.00, url: '' }
