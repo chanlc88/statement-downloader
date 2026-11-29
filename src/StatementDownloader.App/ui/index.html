@@ -4,16 +4,54 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Statement Downloader</title>
+<script>
+// Apply the saved theme before first paint. Storage may be unavailable in private browsers.
+const themeManager = (() => {
+  const key = "sd:theme";
+  const system = window.matchMedia("(prefers-color-scheme: dark)");
+  const valid = value => value === "original" || value === "dark" || value === "blue";
+  let current;
+  try { current = JSON.parse(localStorage.getItem(key)); } catch { }
+  if (!valid(current)) current = "original";
+  const apply = value => {
+    current = value;
+    document.documentElement.dataset.theme = value === "original" && system.matches ? "dark" : value;
+    const selector = document.getElementById("themeSelect");
+    if (selector) selector.value = value;
+  };
+  system.addEventListener("change", () => { if (current === "original") apply(current); });
+  apply(current);
+  window.addEventListener("storage", event => {
+    if (event.key !== key && event.key !== null) return;
+    let value;
+    try { value = JSON.parse(event.newValue); } catch { }
+    apply(valid(value) ? value : "original");
+  });
+  return {
+    get current() { return current; },
+    set(value) {
+      if (!valid(value)) return;
+      apply(value);
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch { }
+    }
+  };
+})();
+</script>
 <style>
   :root {
     color-scheme: light;
     --bg: #ecf0f2; --panel: #fff; --text: #192b37; --muted: #4b5c67; --line: #cfd8de;
-    --brand: #163c58; --accent: #075f8b; --on-accent: #fff; --accent-surface: #cadae4;
+    --brand: #134b6b; --accent: #0077b6; --on-accent: #fff; --accent-surface: #d9efff;
+    --control-line: #73838e;
+    --header-bg: var(--panel); --header-text: var(--brand); --nav-hover: var(--accent-surface); --nav-active: var(--accent);
     --chip: #dce4e9; --chip-text: #2e4554;
-    --ok: #075c51; --ok-surface: #d6e7e3; --ok-strong: #076357;
-    --warn: #854700; --warn-surface: #eee3d3; --warn-strong: #8b4d0e;
-    --bad: #9c382f; --bad-surface: #f2e3df; --bad-strong: #91352d;
+    --ok: #006b54; --ok-surface: #d5f4e8; --ok-strong: #00856a;
+    --warn: #854700; --warn-surface: #fff0cc; --warn-strong: #ad6200;
+    --bad: #ae2928; --bad-surface: #ffe2de; --bad-strong: #d33d36;
     --on-status-strong: #fff;
+    --banner-bg: var(--accent); --banner-text: #fff;
+    --alert-bg: #fffced; --alert-text: #192b37; --alert-icon: #b42332;
+    --alert-banner-bg: #8f1d2c;
     /* Type scale, by role. Relative units, so the browser's text size and zoom apply. */
     --fs-title: 1.25rem;    /* page and drawer titles, 600 */
     --fs-section: 1rem;     /* section titles, 600 */
@@ -23,29 +61,50 @@
     --fs-micro: 0.75rem;    /* tags and badges */
     --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      color-scheme: dark;
-      --bg: #141d23; --panel: #202c35; --text: #eaf3f9; --muted: #b4c1ca; --line: #3e515e;
-      --brand: #b6d9ef; --accent: #78c8f0; --on-accent: #102c3d; --accent-surface: #2a4558;
-      --chip: #354754; --chip-text: #d9e9f4;
-      --ok: #9fe1d3; --ok-surface: #274942; --ok-strong: #174d45;
-      --warn: #fbd293; --warn-surface: #514025; --warn-strong: #78450d;
-      --bad: #fdc7bf; --bad-surface: #55312e; --bad-strong: #84352e;
-    }
+  :root[data-theme="blue"] {
+    --alert-bg: #fffced;
+    --bg: #f6f8fa; --panel: #f7faff; --text: #172238; --muted: #627198; --line: #d3dbeb;
+    --brand: #1b3b87; --accent: #285dde; --on-accent: #fff; --accent-surface: #edf4ff;
+    --header-bg: #2145a8; --header-text: #fff; --nav-hover: #193b87; --nav-active: #173675;
+    --chip: #e7edf8; --chip-text: #344c83; --control-line: #7c89a3;
+    /* Blue and green tones; labels and icons retain status meaning. */
+    --ok: #146650; --ok-surface: #e5f4ee; --ok-strong: #16806a;
+    --warn: #19577c; --warn-surface: #e0f1fb; --warn-strong: #236c96;
+    --bad: #173675; --bad-surface: #dce8ff; --bad-strong: #2145a8;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #141d23; --panel: #202c35; --text: #eaf3f9; --muted: #b4c1ca; --line: #3e515e;
+    --banner-bg: #226f9e;
+    --alert-bg: #fffced; --alert-icon: #b42332;
+    --header-bg: #202c35; --header-text: #eaf3f9; --nav-hover: #2a4558; --nav-active: #354f65;
+    --brand: #b6d9ef; --accent: #78c8f0; --on-accent: #102c3d; --accent-surface: #2a4558;
+    --chip: #354754; --chip-text: #d9e9f4; --control-line: #8499a8;
+    --ok: #9fe1d3; --ok-surface: #274942; --ok-strong: #176d5b;
+    --warn: #fbd293; --warn-surface: #514025; --warn-strong: #955600;
+    --bad: #fdc7bf; --bad-surface: #55312e; --bad-strong: #ad3d48;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: var(--fs-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
   a { color: var(--accent); }
   :where(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  header { display: flex; align-items: center; gap: 12px 24px; padding: 12px 24px; border-top: 4px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
-  header h1 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-title); font-weight: 700; margin: 0; color: var(--brand); }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; padding: 12px 24px; border-top: 4px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--header-bg); color: var(--header-text); position: sticky; top: 0; z-index: 1; }
+  header h1 { display: flex; align-items: center; gap: 8px; font-size: var(--fs-title); font-weight: 700; margin: 0; color: var(--header-text); }
   header .title-icon { flex: none; width: 1em; height: 1em; }
   nav { display: flex; flex-wrap: wrap; gap: 4px; }
   nav a { color: var(--muted); text-decoration: none; padding: 5px 9px; border-radius: 6px; font-weight: 500; }
   nav a:hover { background: var(--accent-surface); color: var(--brand); }
   nav a.active { background: var(--accent); color: var(--on-accent); }
+  header nav a, header #machine { color: var(--muted); }
+  :root[data-theme="blue"] header nav a, :root[data-theme="blue"] header #machine { color: var(--header-text); }
+  header nav a:hover { background: var(--nav-hover); color: var(--header-text); }
+  header nav a.active { background: var(--nav-active); color: var(--on-accent); }
+  :root[data-theme="blue"] header nav a.active, :root[data-theme="dark"] header nav a.active { color: var(--header-text); }
+  header :where(a, button):focus-visible { outline-color: var(--header-text); }
+  .theme-select { max-width: 260px; }
+  .theme-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad-strong); color: var(--on-status-strong); font-size: var(--fs-micro); text-align: center; margin-left: 4px; }
+  #issueBadge .badge { background: #d33d36; }
   #reviewBadge .badge { background: var(--warn-strong); }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
   .muted { color: var(--muted); }
@@ -68,7 +127,7 @@
   .issue.heads-up { border-color: var(--warn); } .issue.info { border-color: var(--accent); }
   .issue b { display: block; }
   .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-  button, a.button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid transparent; background: var(--accent-surface); color: var(--brand); cursor: pointer; }
+  button, a.button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--control-line); background: var(--accent-surface); color: var(--brand); cursor: pointer; }
   a.button { display: inline-block; text-decoration: none; }
   button.primary, a.button.primary { background: var(--accent); color: var(--on-accent); }
   button.quiet { background: transparent; color: var(--muted); }
@@ -96,12 +155,12 @@
   [data-tag="mortgage" i] { --tag-fill: light-dark(#d9c4e6, #51385f); --tag-color: light-dark(#59406b, #ead5fa); }
   [data-tag="utility" i] { --tag-fill: light-dark(#9fdcd0, #23574d); --tag-color: light-dark(#07574e, #b8f0e4); }
   .chip { font-size: var(--fs-small); padding: 3px 10px; }
-  .chip[aria-pressed="true"] { background: var(--tag-color, var(--accent)); color: var(--on-accent); }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
   .tag { display: inline-block; font-size: var(--fs-micro); padding: 1px 7px; margin-left: 4px; }
-  .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 26px 0 6px; padding: 8px 14px; border-radius: 8px; background: var(--accent-surface); color: var(--brand); cursor: pointer; user-select: none; }
+  .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 26px 0 6px; padding: 8px 14px; border-radius: 8px; background: var(--banner-bg); color: var(--banner-text); cursor: pointer; user-select: none; }
   .group-head:first-child { margin-top: 4px; }
   .group-head h2 { font-size: var(--fs-section); font-weight: 600; margin: 0; }
-  .group-head .caret { display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
+  .group-head .caret { display: inline-block; width: 12px; color: var(--banner-text); transition: transform .15s; }
   .group-head.collapsed .caret { transform: rotate(-90deg); }
   .group-head.collapsed + .list { display: none; }
   /* While searching, collapsed groups open so matches inside them show. */
@@ -130,6 +189,10 @@
   .tokens button { font: var(--fs-micro) var(--mono); padding: 1px 7px; border-radius: 6px; }
   .tokens .muted { font-size: var(--fs-small); margin-right: 2px; }
   select { font: inherit; width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); color: var(--text); }
+  /* Controls need stronger boundaries than decorative card dividers. */
+  input:not([type=checkbox]):not([type=radio]), select, details.more summary { border-color: var(--control-line); }
+  :where(input, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input::placeholder { color: var(--muted); opacity: 1; }
   .rowbtns button { white-space: nowrap; }
   label.check { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 12px 0 4px; cursor: pointer; }
   label.check input { width: auto; margin: 0; }
@@ -160,7 +223,8 @@
   .settings-section h2 { font-size: var(--fs-section); scroll-margin-top: 90px; }
   .settings-links { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
   .group-admin { margin-top: 14px; }
-  .group-admin .lhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: var(--accent-surface); color: var(--brand); text-transform: none; letter-spacing: normal; }
+  .group-admin .lhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: var(--banner-bg); color: var(--banner-text); text-transform: none; letter-spacing: normal; }
+  :is(.group-head, .group-admin .lhead) .muted { color: var(--banner-text); }
   .group-admin .lhead h3 { margin: 0; }
   .group-admin .lhead button { margin-inline-start: auto; background: var(--panel); }
   .group-admin .lrow label { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
@@ -251,12 +315,6 @@
   .rtotals .rnet { display: grid; gap: 2px; }
   .rtotals .rnet b { font-size: 1.5rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .rtotals .rcounts { color: var(--muted); }
-  .rsource { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px;
-    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
-  .rsource.needs-attention { border-inline-start: 3px solid var(--warn); }
-  .rsource.sign-in-issue { border-inline-start-color: var(--bad); }
-  .rsource .rsource-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-inline-start: auto; }
-  .rsource .more summary { font-size: var(--fs-small); }
   .rstate { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: var(--fs-small); font-weight: 600; }
   .rstate.neutral { color: var(--chip-text); background: var(--chip); }
   .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
@@ -315,6 +373,81 @@
   .toast .x { border: 0; background: none; padding: 0 6px; color: var(--muted); font-size: 1.125rem; line-height: 1.2; }
   @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
   @media (prefers-reduced-motion: reduce) { .toast, dialog.drawer[open], .lrow.saved { animation: none; } }
+  :is(.dashbar, .toolbar, .gapbar, .rbar, .cedit) :is(input, select) { border-color: var(--control-line); }
+  :root[data-theme="blue"] .tile { background: var(--tile-surface); color: var(--tile-text); border-color: var(--line); border-top: 4px solid var(--tile-fill); }
+  :root[data-theme="blue"] .tile.ok { --tile-surface: #dff3eb; --tile-text: #146650; --tile-fill: #16806a; }
+  :root[data-theme="blue"] .tile.warn { --tile-surface: #cddfff; --tile-text: #173675; --tile-fill: #3566b4; }
+
+  /* Shared section hierarchy across Accounts, Issues, Review and Receipts. */
+  .page-title { font-size: var(--fs-title); margin: 0 0 20px; }
+  .section-title, .attention .lhead { margin: 24px 0 12px; padding: 12px 16px; border-radius: 8px; background: var(--banner-bg); color: var(--banner-text); font-size: var(--fs-section); font-weight: 600; text-transform: none; letter-spacing: normal; }
+  .section-title.danger { background: var(--alert-banner-bg); color: var(--on-status-strong); }
+  .attention .lhead { background: var(--alert-bg); color: var(--alert-text); border: 1px solid var(--control-line); display: flex; align-items: center; gap: 10px; }
+  .section-title.warning { background: var(--warn-strong); color: var(--on-status-strong); }
+  .section-title.success { background: var(--ok-strong); color: var(--on-status-strong); }
+  .attention .lhead { margin: 0; border-radius: 9px 9px 0 0; }
+  .issue { background: var(--panel); border: 1px solid var(--line); border-inline-start: 4px solid var(--bad-strong); padding: 16px; margin: 12px 0; border-radius: 10px; }
+  .issue.heads-up { border-inline-start-color: var(--warn-strong); }
+  .issue.info { border-inline-start-color: var(--accent); }
+  .issue, .act { overflow-wrap: anywhere; }
+  .act > div { min-width: 0; }
+  .issue .what { margin: 8px 0; }
+  .review-empty { padding: 0; overflow: hidden; }
+  .review-empty .section-title { margin: 0; border-radius: 9px 9px 0 0; }
+  .review-empty p { margin: 0; padding: 20px; line-height: 1.65; }
+  .receipt-connections { margin-bottom: 24px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .receipt-connections > summary { margin: 0; cursor: pointer; }
+  .receipt-connections[open] > summary { border-radius: 9px 9px 0 0; }
+  .receipt-connections > summary:focus-visible { outline-color: var(--banner-text); outline-offset: -4px; }
+  .receipt-sources { margin: 16px; }
+  .rfilters { padding: 0 16px 16px; margin-bottom: 20px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  .rfilters .section-title { margin: 0 -16px 16px; border-radius: 9px 9px 0 0; }
+  .rbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0; align-items: end; }
+  .rbar label { margin: 0; min-width: 0; }
+  .rbar label > :is(select,input) { display: block; margin-top: 6px; width: 100%; max-width: none; min-width: 0; padding: 9px 10px; min-height: 42px; }
+  .rbar .receipt-search { grid-column: span 2; }
+  .rbar .receipt-search input[type=search] { width: 100%; max-width: none; min-width: 0; }
+  .rbar .push { grid-column: span 2; margin: 0; justify-content: flex-end; gap: 8px 12px; }
+  .rtotals { margin: 0 0 20px; padding: 20px; border: 0; border-radius: 10px; background: var(--banner-bg); color: var(--banner-text); gap: 12px 32px; }
+  .rtotals .rcounts { color: inherit; }
+  .rtotals .rnet { gap: 6px; }
+  .rreview { padding: 16px; margin: 0 0 24px; gap: 12px 16px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .rreview .sub { flex-basis: 100%; line-height: 1.5; }
+  .order { padding: 20px; margin-bottom: 20px; }
+  .order .ohead { gap: 10px 16px; padding-bottom: 12px; }
+  .order .num { overflow-wrap: anywhere; }
+  .order td { padding: 16px 12px 16px 0; font-size: var(--fs-body); }
+  .order td:first-child { width: 100%; overflow-wrap: anywhere; }
+  .order .ofoot { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--line); line-height: 1.6; }
+  .cls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 10px; margin-top: 12px; }
+  .cls .why { grid-column: 1 / -1; grid-row: 1; line-height: 1.5; }
+  .cls .cchip { justify-self: start; align-self: center; }
+  .cls button, .cls summary { min-height: 34px; padding: 6px 10px; }
+  .cls details.classify[open] { grid-column: 1 / -1; }
+  @media (max-width: 720px) {
+    .rbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rbar .push { justify-content: flex-start; }
+    .order { padding: 14px; }
+    .order .tot { margin-left: 0; }
+    .cls { display: flex; gap: 10px; }
+    .cls .why { flex-basis: 100%; }
+    .order .ohead .num { flex-basis: 100%; }
+  }
+  /* Keep category and retailer badges within the Blue palette too. */
+  :root[data-theme="blue"] [data-tag] { --tag-fill: #dce8ff; --tag-color: #173675; }
+  :root[data-theme="blue"] :is([data-tag="insurance" i], [data-tag="utility" i], [data-tag="retail" i]) { --tag-fill: #d5eee4; --tag-color: #146650; }
+  :root[data-theme="blue"] .order .retailer[data-retailer] { background: #2145a8; color: #fff; }
+  :root[data-theme="blue"] .order .retailer[data-retailer="home-depot" i] { background: #16806a; }
+  :root[data-theme="blue"] .order .retailer[data-retailer="lowes" i] { background: #236c96; }
+  .alert-icon { display: inline-block; width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.2em; color: var(--alert-icon); }
+  .issue b .alert-icon { margin-inline-end: 8px; }
+  .issue.action-needed { background: var(--panel); border-inline-start-color: var(--control-line); }
+  :root[data-theme] .tile.bad { background: var(--alert-card-bg, var(--alert-banner-bg)); color: var(--alert-card-text, var(--on-status-strong)); border: 1px solid var(--control-line); }
+  :root[data-theme="blue"] .tile.bad {
+    --alert-card-bg: #f8d4da; --alert-card-text: #4c1825; --alert-card-icon: #8f1d2c;
+  }
+  :root[data-theme="dark"] .tile.bad { --alert-card-bg: var(--bad-strong); }
+  .tile.bad .alert-icon { color: var(--alert-card-icon, var(--on-status-strong)); --alert-mark: var(--alert-card-bg, var(--alert-banner-bg)); }
 </style>
 </head>
 <body>
@@ -462,9 +595,10 @@ function issueFixes(i, onAccountPage) {
   return b + `<button data-op="dismiss:${esc(i.key)}" onclick="dismiss('${esc(i.key)}',this)">Dismiss</button>`;
 }
 
+const alertIcon = `<svg class="alert-icon" aria-hidden="true" viewBox="0 0 24 24"><path fill="currentColor" d="M10.3 3.9 1.8 18.1A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4m0 4h.01" fill="none" stroke="var(--alert-mark, #fff)" stroke-width="2.4" stroke-linecap="round"/></svg>`;
 function issueHtml(i, onAccountPage) {
   const [short, tech] = splitDetail(i.message);
-  return `<div class="issue ${esc(i.level)}"><b>${esc(i.title)}</b><div class="what">${esc(short)}</div>${techHtml(tech)}
+  return `<div class="issue ${esc(i.level)}"><b>${i.level === "action-needed" ? alertIcon : ""}${esc(i.title)}</b><div class="what">${esc(short)}</div>${techHtml(tech)}
     ${i.openedUtc ? `<div class="when">Since ${when(i.openedUtc)}</div>` : ""}
     ${i.key ? `<div class="actions">${issueFixes(i, onAccountPage)}${i.key.startsWith("auth:") ? `<span class="muted">Dismissed, it comes back the next time a sign-in is needed.</span>` : ""}</div>` : ""}</div>`;
 }
@@ -521,7 +655,7 @@ function mainAction(a) {
 }
 
 /** Everything else, in a menu. */
-function moreMenu(a) {
+function moreMenu(a, receiptOptions = {}) {
   const busy = a.running || a.auth.status === "assisting" ? "disabled" : "";
   const signInMain = ["needs-assist", "unknown", "expiring-soon", "broken"].includes(a.auth.status);
   const shared = (a.sharesSignInWith || []).length ? ` Also checks ${esc(a.sharesSignInWith.join(", "))}.` : "";
@@ -532,13 +666,17 @@ function moreMenu(a) {
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
     ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
     ${a.kind === "receipt" ? `<a href="/receipts?account=${encodeURIComponent(a.id)}" data-nav>Orders</a>` : ""}
+    ${receiptOptions.year ? `<button ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',${receiptOptions.year},this)">Read all ${receiptOptions.year} orders</button>` : ""}
     <button onclick="editInDrawer('${a.id}',this)">Edit account<span class="sub">Group, tags, folder, file name and notifications.</span></button>
     <a href="/accounts/${a.id}" data-nav>Details and history</a>
   </div></details>`;
 }
 
-function accountRow(a) {
-  const [tone, text] = statusLine(a);
+function accountRow(a, receiptOptions = {}) {
+  let [tone, text] = statusLine(a);
+  const pendingDetails = receiptOptions.pendingDetails || 0;
+  const signInForDetails = pendingDetails > 0 && !a.running && a.auth.status === "healthy";
+  if (signInForDetails) { tone = "warn"; text = `${pendingDetails} awaiting details`; }
   const d = a.lastDocument;
   const fresh = d?.firstSeenUtc && Date.now() - new Date(d.firstSeenUtc) < 7 * 864e5;
   const mode = a.signIn && a.signIn.mode !== "own" ? `<span class="mode ${a.signIn.mode}" title="${esc(a.signIn.detail)}">${a.signIn.mode === "every-time" ? "you sign in" : "remembered"}</span>` : "";
@@ -551,7 +689,7 @@ function accountRow(a) {
     <div class="c-latest">${a.kind === "receipt" ? latestOrderHtml(a) : d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
     <div class="c-status"><span class="status-label ${tone}">${esc(text)}</span><div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
-    <div class="c-act">${mainAction(a)}${moreMenu(a)}</div>
+    <div class="c-act">${signInForDetails ? `<button class="primary" data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in now</button>` : mainAction(a)}${moreMenu(a, receiptOptions)}</div>
   </div>`;
 }
 
@@ -577,7 +715,7 @@ function summaryHtml(accounts) {
     ok: '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10l-7-7Z"/><path d="M13 3v7h7M8 15l2 2 4-4"/>',
   };
   const tile = (n, label, tone, who, href) => `<${href ? `a href="${href}" data-nav` : "div"} class="tile ${tone}">
-      <div class="tile-top"><div class="n">${n}</div><svg class="tile-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tone]}</svg></div>
+      <div class="tile-top"><div class="n">${n}</div>${tone === "bad" ? alertIcon : `<svg class="tile-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tone]}</svg>`}</div>
       <div class="l">${label}</div><div class="who" title="${who}">${who || "&nbsp;"}</div></${href ? "a" : "div"}>`;
   const reviewCount = count(review, a => a.pendingReview), freshCount = count(fresh, a => a.newThisWeek);
   const tiles = `<div class="summary">
@@ -586,7 +724,7 @@ function summaryHtml(accounts) {
     ${tile(freshCount, `new ${freshCount === 1 ? "document" : "documents"} this week`, "ok", names(fresh), null)}
   </div>`;
   const first = [...needs, ...review.filter(a => !needs.includes(a))];
-  return tiles + (first.length ? `<div class="list attention"><div class="lhead">Needs attention</div>${first.map(accountRow).join("")}</div>` : "");
+  return tiles + (first.length ? `<div class="list attention"><div class="lhead">${alertIcon}Needs attention</div>${first.map(accountRow).join("")}</div>` : "");
 }
 
 let dashTags = store.get("dashTags", []);
@@ -878,7 +1016,7 @@ function openReceipt(id) {
 function setRcpt(k, v) { rcpt[k] = v; render(); }
 
 async function renderReceipts() {
-  const d = await api("/receipts");
+  const [d, status] = await Promise.all([api("/receipts"), api("/status")]);
   noteAccounts(d.accounts);
   const params = new URLSearchParams(location.search);
   // A link from an account (?account=&year=) sets the filters once.
@@ -907,26 +1045,29 @@ async function renderReceipts() {
   const shown = rcpt.view === "all" ? dated
     : dated.map(o => ({ ...o, items: o.items.filter(i => inRcptView(o, i)), partial: true })).filter(o => o.items.length);
 
-  const sel = (k, label, opts) => `<select onchange="setRcpt('${k}',this.value)" aria-label="${label}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(rcpt[k] ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
+  const sel = (k, label, opts) => `<label>${label}<select onchange="setRcpt('${k}',this.value)" aria-label="${label}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(rcpt[k] ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
   const q = new URLSearchParams({ key: KEY });
   if (+rcpt.year) q.set("year", rcpt.year);
   if (rcpt.month) q.set("month", rcpt.month);
   if (rcpt.account) q.set("account", rcpt.account);
   const views = [["review", `To review (${toReview})`], ["business", "Business"], ["personal", "Personal"], ["ignored", "Ignored"], ["all", "All items"]];
-  const bar = `<div class="rbar">
+  const bar = `<section class="rfilters" aria-labelledby="receiptFilters"><h3 class="section-title" id="receiptFilters">Filter receipts</h3><div class="rbar">
       ${sel("view", "Show", views)}
       ${rcpt.view === "business" ? sel("entity", "Business", [["", "All businesses"], ...rcptClassify.entities.map(e => [e, e])])
         + sel("category", "Category", [["", "All categories"], ...rcptClassify.categories.map(c => [c, c])]) : ""}
       ${sel("year", "Year", [...years.map(y => [y, y]), [0, "All years"]])}
       ${sel("month", "Month", [["", "All months"], ...Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1)])])}
       ${accounts.length > 1 ? sel("account", "Account", [["", "All accounts"], ...accounts.map(a => [a.id, a.name])]) : ""}
-      <input type="search" id="rcptSearch" placeholder="Search items, retailers, or orders" aria-label="Search items, retailers, sellers, accounts, and order numbers" value="${esc(rcpt.q)}" autocomplete="off">
+      <label class="receipt-search">Search<input type="search" id="rcptSearch" placeholder="Search items, retailers, or orders" aria-label="Search items, retailers, sellers, accounts, and order numbers" value="${esc(rcpt.q)}" autocomplete="off"></label>
       <div class="push"><a class="button" href="/api/receipts/export.csv?${q}" download aria-describedby="receiptExportScope">Export CSV</a>
         <span class="sub" id="receiptExportScope">Date and account filters only</span></div>
-    </div>`;
+    </div></section>`;
 
   const year = +rcpt.year;
-  const sources = d.accounts.map(a => receiptSource(a, year, d.orders.filter(o => o.accountId === a.id && o.detailsPending).length)).join("");
+  const receiptIds = new Set(d.accounts.map(a => a.id));
+  const sources = status.accounts.filter(a => receiptIds.has(a.id)).map(a => accountRow(a, {
+    year, pendingDetails: d.orders.filter(o => o.accountId === a.id && o.detailsPending).length
+  })).join("");
   const totals = `<div class="rtotals" role="status">
       <span class="rnet"><span class="small">Total after refunds</span><b id="receiptNet"></b></span>
       <span class="rcounts" id="receiptCounts"></span>
@@ -937,7 +1078,10 @@ async function renderReceipts() {
   const list = shown.length ? shown.map(orderHtml).join("") + `<div class="empty" id="rcptNoMatch" hidden>No orders match your search.</div>`
     : viewWord ? `<div class="empty">No ${viewWord} for ${esc(period)}${rcpt.account ? " in this account" : ""}.</div>`
     : `<div class="empty">No orders for ${esc(period)}.${year && year < thisYear ? ` Under <b>More</b>, choose <b>Read all ${year} orders</b> to read them from the site.` : ""}</div>`;
-  return `<h2 class="receipts-title">Receipts</h2>` + sources + bar + reviewBar(d, shown) + totals + breakdown(shown) + list + rulesHtml();
+  return `<h2 class="page-title">Receipts</h2>
+    <details class="receipt-connections"${d.accounts.some(a => a.running || ["needs-assist", "broken", "expiring-soon"].includes(a.authStatus)) ? " open" : ""}>
+      <summary class="section-title">Receipt accounts (${d.accounts.length}) · Check downloads and sign-ins</summary><div class="list receipt-sources">${sources}</div>
+    </details>` + bar + totals + reviewBar(d, shown) + breakdown(shown) + `<section aria-label="Receipt results">` + list + `</section>` + rulesHtml();
 }
 
 // ---- Classifying receipt items
@@ -1087,35 +1231,6 @@ async function categorizeNow(btn) {
   render();
 }
 
-function receiptSource(a, year, pendingDetails) {
-  const signIn = ["needs-assist", "unknown", "expiring-soon"].includes(a.authStatus) || pendingDetails > 0;
-  const broken = a.authStatus === "broken";
-  const attention = signIn || broken;
-  const waiting = ["assist", "fill-assist"].includes(a.running) || a.authStatus === "assisting";
-  const runLabel = waiting ? "Waiting for sign-in" : a.running === "fill" ? "Reading orders" : a.running ? "Checking" : "";
-  const attentionLabel = broken ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon"
-    : pendingDetails ? `${pendingDetails} awaiting details` : "Sign-in needed";
-  const id = esc(a.id);
-  const disabled = runLabel ? "disabled" : "";
-  return `<div class="rsource${attention && !runLabel ? ` needs-attention${broken ? " sign-in-issue" : ""}` : ""}">
-      <b>${esc(a.name)}</b>
-      ${runLabel ? `<span class="rstate running">${runLabel}</span>`
-         : attention ? `<span class="rstate ${broken ? "problem" : "pending"}">${attentionLabel}</span>`
-        : a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}
-      <div class="rsource-actions">
-        <button class="${signIn && !runLabel ? "primary" : ""}" ${disabled} data-op="run:${id}"
-          onclick="run('${id}','${signIn ? "assist" : "check"}',this)">${signIn ? "Sign in now" : "Check now"}</button>
-        <a href="/accounts/${encodeURIComponent(a.id)}" data-nav class="small">Account</a>
-        ${year || pendingDetails ? `<details class="more"><summary aria-label="More actions for ${esc(a.name)}">More</summary>
-          <div class="menu">
-            ${pendingDetails ? `<button ${disabled} data-op="run:${id}" onclick="run('${id}','check',this)">Check now</button>` : ""}
-            ${year ? `<button ${disabled} data-op="run:${id}" onclick="fill('${id}',${year},this)">Read all ${year} orders</button>` : ""}
-          </div>
-        </details>` : ""}
-      </div>
-    </div>`;
-}
-
 function orderHtml(o) {
   const source = o.retailer || `Account: ${o.account}`;
   const words = [o.orderNumber, o.card, o.job, o.retailer, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
@@ -1181,16 +1296,16 @@ async function renderReview() {
     ${items.map(x => `<tr><td>${esc(x.account)}</td><td>${day(x.date)}</td><td>${money(x.amount)}</td><td>${esc(x.statementNumber || "–")}</td>
       <td>${esc((x.actions || []).join(", "))}</td>
       <td style="white-space:nowrap"><button onclick="openDoc('${x.id}')">Open PDF</button> <button class="primary" data-op="review:${x.id}" onclick="review('${x.id}','approve',this)">Approve</button> <button data-op="review:${x.id}" onclick="review('${x.id}','reject',this)">Reject</button></td></tr>`).join("")}</table>`
-    : `<div class="empty" style="text-align:left">Nothing is waiting for review.
-      <p style="margin:8px 0 0">${recent.accounts.length
+    : `<section class="card review-empty"><h3 class="section-title success">Nothing is waiting for review</h3>
+      <p>${recent.accounts.length
         ? `New documents from <b>${esc(recent.accounts.join(", "))}</b> stop here before SD runs their actions (such as recording an expense). Open the PDF, check it, then approve or reject.`
-        : `No account waits for review. An account with <code>review: true</code> and actions in the config stops each new document here before running them.`}</p></div>`;
-  const decided = recent.decided.length ? `<h3>Recent decisions</h3><table><tr><th>Account</th><th>Date</th><th>Amount</th><th>Decision</th><th>What ran</th><th></th></tr>
+        : `No account waits for review. An account with <code>review: true</code> and actions in the config stops each new document here before running them.`}</p></section>`;
+  const decided = recent.decided.length ? `<h3 class="section-title">Recent decisions</h3><table><tr><th>Account</th><th>Date</th><th>Amount</th><th>Decision</th><th>What ran</th><th></th></tr>
     ${recent.decided.map(x => `<tr><td>${esc(x.account)}</td><td>${day(x.date)}</td><td>${money(x.amount)}</td>
       <td class="${x.review === "approved" ? "s-healthy" : "muted"}">${x.review === "approved" ? "Approved" : "Rejected"}</td>
       <td>${(x.actions || []).map(r => `<div class="${r.succeeded ? "" : "s-broken"}">${esc(r.summary || "")}</div>`).join("") || '<span class="muted">–</span>'}</td>
       <td><button class="linkbtn" onclick="openDoc('${x.id}')">Open</button></td></tr>`).join("")}</table>` : "";
-  return (items.length ? `<h3 style="margin-top:0">Waiting for you</h3>` : "") + waiting + decided;
+  return `<h2 class="page-title">Review</h2>` + (items.length ? `<h3 class="section-title">Waiting for you</h3>` : "") + waiting + decided;
 }
 
 async function renderIssues() {
@@ -1211,11 +1326,11 @@ async function renderIssues() {
         <div><b>${esc(x.n.title)}</b><div class="sub">${esc(short)}</div>${techHtml(tech)}${x.error ? `<div class="s-broken sub">Couldn't send: ${esc(x.error)}</div>` : ""}</div>
         <div class="meta">${x.at ? when(x.at) : "not sent yet"}<br>${esc(x.where)}</div></div>`;
     }).join("")}</div>` : `<div class="empty">Nothing has happened yet.</div>`;
-  return `<h3 style="margin-top:0">Needs you</h3>
+  return `<h2 class="page-title">Issues</h2><h3 class="section-title danger">Needs you</h3>
     ${needs.length > 1 ? `<div class="actions" style="margin:0 0 4px"><button onclick="dismissAll(this)">Dismiss all</button></div>` : ""}
     ${needs.length ? needs.map(i => issueHtml(i)).join("") : `<div class="empty">Nothing needs you right now.</div>`}
-    ${fyi.length ? `<h3>Worth knowing</h3>${fyi.map(i => issueHtml(i)).join("")}` : ""}
-    <h3>Activity</h3>${activity}
+    ${fyi.length ? `<h3 class="section-title warning">Worth knowing</h3>${fyi.map(i => issueHtml(i)).join("")}` : ""}
+    <h3 class="section-title">Activity</h3>${activity}
     <div class="actions"><button data-op="test-notify" onclick="testNotify(this)">Send test notification</button>${d.recent.length ? `<button onclick="clearHistory(this)">Clear sent history</button>` : ""}</div>`;
 }
 
@@ -1243,8 +1358,18 @@ async function renderSettings() {
   editingRoot = false;
   const d = settingsData;
   return `<nav class="settings-links" aria-label="Settings sections">
-      <a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
+      <a href="/settings#appearance" data-nav>Appearance</a><a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
     </nav>
+    <section class="card settings-section" aria-labelledby="appearance">
+      <h2 id="appearance" tabindex="-1">Appearance</h2>
+      <label for="themeSelect">Theme</label>
+      <select class="theme-select" id="themeSelect" aria-describedby="themeHint" onchange="themeManager.set(this.value)">
+        <option value="original"${themeManager.current === "original" ? " selected" : ""}>Original (default)</option>
+        <option value="blue"${themeManager.current === "blue" ? " selected" : ""}>Blue</option>
+        <option value="dark"${themeManager.current === "dark" ? " selected" : ""}>Dark</option>
+      </select>
+      <p class="hint" id="themeHint">Applies immediately and is saved in this browser. Original follows your system’s light or dark appearance.</p>
+    </section>
     <section class="card settings-section" aria-labelledby="storage"><h2 id="storage" tabindex="-1">Storage</h2><div id="rootCard">${rootHtml()}</div></section>
     <section class="card settings-section" aria-labelledby="notifications"><h2 id="notifications" tabindex="-1">Notifications</h2><div id="notifyCard">${notifyHtml()}</div></section>
     <section class="settings-section" aria-labelledby="accounts"><h2 id="accounts" tabindex="-1">Accounts</h2>
