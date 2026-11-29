@@ -289,6 +289,22 @@ public sealed class ClassificationTests : IDisposable
     }
 
     [Fact]
+    public async Task A_new_rule_classifies_the_items_waiting_for_review_it_matches()
+    {
+        await SaveOrderAsync("shop", "112-1", Item("112-1", 1, "Iced coffee, 48 oz", 6m), Item("112-1", 2, "Iced coffee, 12 pack", 9m), Item("112-1", 3, "Iced coffee mug", 12m));
+        var classifier = Classifier(Config());
+        Assert.Null(await classifier.SetAsync("shop:112-1#3", new(Purpose.Business, Studio, "SUPPLIES")));   // already decided
+
+        var n = await classifier.AddRuleAsync(new ReceiptRule { Id = "r9", TitleContains = "iced coffee", Set = Classification.Personal });
+
+        Assert.Equal(2, n);
+        var first = await ItemAsync("shop:112-1#1");
+        Assert.Equal((ItemState.Confirmed, SuggestionSource.Rule, Purpose.Personal), (first.State, first.ConfirmedBy, first.Classification?.Purpose));
+        Assert.Equal("SUPPLIES", (await ItemAsync("shop:112-1#3")).Classification?.Category);
+        Assert.Equal(2, (await _rules.GetAsync()).Single().Matched);
+    }
+
+    [Fact]
     public async Task A_reread_keeps_each_items_classification()
     {
         var account = Config().Accounts[0];

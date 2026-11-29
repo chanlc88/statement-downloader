@@ -140,6 +140,8 @@ public static class WebUi
                 ShowAccount = siteCounts[a.Site] > 1,
             });
             var orders = await s.Receipts.GetAsync(null, ct);
+            var settings = s.Config.Receipts;
+            var rules = await s.ReceiptRules.GetAsync(ct);
             var accounts = await Task.WhenAll(receiptAccounts
                 .Select(async a =>
                 {
@@ -157,6 +159,13 @@ public static class WebUi
             return Results.Ok(new
             {
                 accounts,
+                // What items can be classified as, and the rules that classify them.
+                classify = new
+                {
+                    entities = settings.EntitiesFor(s.Config), settings.DefaultEntity, settings.Categories,
+                    categorizer = settings.Categorize is not null,
+                    rules = rules.Select(r => new { r.Id, text = r.Describe(), r.Matched }),
+                },
                 orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o =>
                 {
                     var source = sources.GetValueOrDefault(o.AccountId);
@@ -167,7 +176,13 @@ public static class WebUi
                         o.OrderNumber, date = o.OrderDate,
                         o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds, o.DetailsPending,
                         hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
-                        items = o.Items.Select(i => new { i.Id, i.Title, i.Seller, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount, i.State }),
+                        classifiable = ReceiptClassifier.Classifiable(o),
+                        items = o.Items.Select(i => new
+                        {
+                            i.Id, key = ReceiptClassifier.ItemKey(o, i), i.Title, i.Seller, i.ProductId, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount,
+                            i.State, i.Classification, i.ConfirmedBy,
+                            suggestion = i.Suggestion is { } sg ? new { value = sg.Value, sg.Source, sg.Confidence, sg.Reason } : null,
+                        }),
                     };
                 }),
             });
@@ -289,6 +304,44 @@ public static class WebUi
                 return failed is null ? Results.Conflict(new { error = "This document was already approved or rejected." }) : Results.Ok(new { failed });
             }
             catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
+
+        // Receipt items: a person's decisions (functional spec §9).
+        write.MapPost("/receipts/items/accept", async (ItemKeys body, AppServices s, CancellationToken ct) =>
+            Results.Ok(new { confirmed = await s.Classifier.AcceptAsync(body.Keys ?? [], ct) }));
+
+        write.MapPost("/receipts/items/{verb}", async (string verb, ItemKeys body, AppServices s, CancellationToken ct) =>
+        {
+            if (verb is not ("ignore" or "reset")) return Results.NotFound();
+            var problems = new List<string>();
+            foreach (var key in body.Keys ?? [])
+                if (await (verb == "ignore" ? s.Classifier.IgnoreAsync(key, ct) : s.Classifier.ResetAsync(key, ct)) is { } p) problems.Add(p);
+            return problems.Count == 0 ? Results.Ok(new { changed = body.Keys?.Count ?? 0 }) : Results.BadRequest(new { error = string.Join(" ", problems) });
+        });
+
+        write.MapPost("/receipts/items/set", async (SetItem body, AppServices s, CancellationToken ct) =>
+        {
+            var value = body.Purpose == Purpose.Personal ? Classification.Personal : new Classification(Purpose.Business, body.Entity, body.Category);
+            if (await s.Classifier.SetAsync(body.Key, value, ct) is { } problem) return Results.BadRequest(new { error = problem });
+            if (body.Rule is not { Length: > 0 } how) return Results.Ok(new { rule = (string?)null });
+            var k = ReceiptClassifier.ParseKey(body.Key)!.Value;
+            var item = (await s.Receipts.GetAsync(null, ct)).FirstOrDefault(o => o.Id == k.OrderId)?.Items.FirstOrDefault(i => i.Id == k.ItemId);
+            if (item is null) return Results.NotFound(new { error = "The item isn't there any more." });
+            ReceiptRule rule;
+            try { rule = ReceiptCommands.RuleFromItem(item, how, RuleEngine.Normalize(value, s.Config.Receipts.EntitiesFor(s.Config), s.Config.Receipts.Categories)); }
+            catch (ArgumentException ex) { return Results.BadRequest(new { error = ex.Message }); }
+            var applied = await s.Classifier.AddRuleAsync(rule, ct);
+            return Results.Ok(new { rule = rule.Describe(), applied });
+        });
+
+        write.MapDelete("/receipts/rules/{id}", async (string id, AppServices s, CancellationToken ct) =>
+            await s.ReceiptRules.RemoveAsync(id, ct) ? Results.Ok() : Results.NotFound(new { error = "No such rule." }));
+
+        // Rules and the categorizer on items not yet looked at. The categorizer can take minutes.
+        write.MapPost("/receipts/categorize", async (AppServices s, CancellationToken ct) =>
+        {
+            var r = await s.Classifier.RunAsync(ct: ct);
+            return Results.Ok(new { r.Ruled, r.Sent, r.Suggested, r.Confirmed, r.ToReview, r.Error, r.Summary });
         });
 
         // Opens the document's folder on this computer with the file selected.
@@ -501,3 +554,9 @@ public static class ReceiptFilter
         .Where(o => year is null || o.OrderDate.Year == year)
         .Where(o => month is null || o.OrderDate.Month == month);
 }
+
+/// <summary>Receipt items named by key (<c>&lt;account&gt;:&lt;order&gt;#&lt;line&gt;</c>).</summary>
+public sealed record ItemKeys(List<string>? Keys);
+
+/// <summary>A person's classification of one item, and optionally a rule made from it (seller, title, title=text or product).</summary>
+public sealed record SetItem(string Key, Purpose Purpose, string? Entity, string? Category, string? Rule);

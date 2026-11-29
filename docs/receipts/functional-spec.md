@@ -369,7 +369,7 @@ Receipt notifications go to the receipt account's group.
 | Phase | Scope |
 |---|---|
 | **1. Capture** (built) | Amazon receipt account, order and item records, invoice PDFs, re-reads and refunds, backfill, Receipts tab with read-only lists, CSV export of everything. See §14. |
-| **2. Classify** (built, command line) | Item states, rules, the categorizer contract and Claude sample, review actions, Make this a rule, notifications. See §15; the Receipts page's review controls come next. |
+| **2. Classify** (built) | Item states, rules, the categorizer contract and Claude sample, review actions, Make this a rule, notifications. See §15. |
 | **3. Hand-off** | Actions on confirmed orders, the new tokens, changed-after-hand-off handling. |
 | Later | Matching orders to card-statement transactions SD already downloads. More stores. Receipts read from order-confirmation emails. |
 
@@ -432,5 +432,15 @@ Receipt notifications go to the receipt account's group.
   suggestion waiting for review).
 - **Sample.** `samples/categorize-claude.ps1` runs `claude -p` with all tools off and a JSON
   schema for the answer; `-Guidance <file>` adds your own notes and `-Model` picks the model.
-- **Not yet.** Review on the Receipts page (§9), the weekly "waiting for review" reminder, and the
-  "changed after confirmation" mark.
+- **Receipts page.** A **Show** picker: *To review* (the default while anything waits, across all
+  years), *Business* (with business and category filters and totals per business and category),
+  *Personal*, *Ignored* and *All items*. Each item shows its suggestion (rule, or AI with its
+  confidence and reason; under 70% has a dashed outline) with **Accept**, **Personal**,
+  **Change…** (purpose, business, category, and *Just this item* or a rule: every item sold by
+  this seller, whose title contains some text, or this product) and **Ignore**; confirmed and
+  ignored items have **Change…** and **Undo**. **Accept all N** on an order, **Accept all
+  suggestions shown** (after search, with a confirmation naming the count), **Get suggestions**
+  for new items, and the rules list with **Remove**.
+- **A new rule** (page or command line) also classifies the items still waiting for review that
+  it matches. Confirmed and ignored items keep their classification.
+- **Not yet.** The weekly "waiting for review" reminder and the "changed after confirmation" mark.

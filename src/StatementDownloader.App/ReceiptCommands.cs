@@ -115,8 +115,8 @@ public static class ReceiptCommands
                         var item = await FindItemAsync(s, key);
                         var rule = RuleFromItem(item, how, value);
                         if (RuleEngine.Problem(rule, s.Config.Receipts.EntitiesFor(s.Config), s.Config.Receipts.Categories) is { } rp) { Console.Error.WriteLine(rp); return 1; }
-                        await s.ReceiptRules.AddAsync(rule);
-                        Console.WriteLine($"Rule {rule.Id}: {rule.Describe()}");
+                        var applied = await s.Classifier.AddRuleAsync(rule);
+                        Console.WriteLine($"Rule {rule.Id}: {rule.Describe()} (also classified {applied} item(s) waiting for review)");
                     }
                     return 0;
                 }
@@ -163,8 +163,8 @@ public static class ReceiptCommands
                         var entities = s.Config.Receipts.EntitiesFor(s.Config);
                         if (RuleEngine.Problem(rule, entities, s.Config.Receipts.Categories) is { } problem) { Console.Error.WriteLine(problem); return 1; }
                         rule.Set = RuleEngine.Normalize(rule.Set, entities, s.Config.Receipts.Categories);
-                        await s.ReceiptRules.AddAsync(rule);
-                        Console.WriteLine($"Rule {rule.Id}: {rule.Describe()}");
+                        var applied = await s.Classifier.AddRuleAsync(rule);
+                        Console.WriteLine($"Rule {rule.Id}: {rule.Describe()} (classified {applied} item(s) waiting for review)");
                         return 0;
                     }
                     Console.Error.WriteLine("receipts rules list | add | remove <id>");

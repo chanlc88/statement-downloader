@@ -272,6 +272,31 @@
   .order td, .order th { padding: 4px 10px 4px 0; font-size: var(--fs-small); }
   .order .amt { text-align: right; white-space: nowrap; }
   .order .ofoot { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
+  /* Classifying items */
+  .cls { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 3px; }
+  .cls button, .cls summary { font-size: var(--fs-small); padding: 2px 9px; }
+  .cchip { display: inline-block; border-radius: 999px; padding: 1px 9px; font-size: var(--fs-small); font-weight: 600;
+    background: var(--chip); color: var(--chip-text); overflow-wrap: anywhere; }
+  .cchip.business { background: var(--accent-surface); color: var(--brand); }
+  .cchip.personal { background: var(--warn-surface); color: var(--warn); }
+  .cchip.done { background: var(--ok-surface); color: var(--ok); }
+  .cchip.unsure { outline: 1px dashed var(--warn); outline-offset: -1px; }
+  .cls .why { font-size: var(--fs-small); color: var(--muted); }
+  details.classify { display: inline-block; }
+  details.classify > summary { list-style: none; cursor: pointer; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+  details.classify > summary::-webkit-details-marker { display: none; }
+  details.classify[open] { display: block; flex-basis: 100%; }
+  details.classify[open] > summary { display: inline-block; }
+  .cedit { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 6px; padding: 8px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: color-mix(in srgb, var(--accent) 5%, var(--panel)); }
+  .cedit select, .cedit input { font: inherit; font-size: var(--fs-small); padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); width: auto; }
+  .cedit input[name=ruleText] { min-width: 12em; }
+  .rreview { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 12px; }
+  .rbreak { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: -6px 0 14px; }
+  .rbreak span { font-size: var(--fs-small); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 3px 9px; }
+  .rbreak b { font-variant-numeric: tabular-nums; }
+  .rrules { margin-top: 18px; }
+  .rrules li { margin: 4px 0; }
   @media (max-width: 720px) {
     .arow { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; }
     .arow .c-act { grid-column: 2; grid-row: 1 / span 3; }
@@ -844,7 +869,8 @@ function ordersByYearHtml(a, years) {
 }
 
 // ---- Receipts
-let rcpt = { year: null, month: "", account: "", q: "", fromUrl: "" };
+let rcpt = { year: null, month: "", account: "", q: "", fromUrl: "", view: null, entity: "", category: "" };
+let rcptClassify = { entities: [], categories: [], rules: [] };
 const monthName = m => new Date(2000, m - 1, 1).toLocaleDateString(undefined, { month: "long" });
 function openReceipt(id) {
   window.open(`/api/receipts/${encodeURIComponent(id)}/file?key=${encodeURIComponent(KEY)}`, `sd-rcpt-${id}`);
@@ -867,19 +893,30 @@ async function renderReceipts() {
       <p style="margin:8px 0 0">Add one on the Settings page: <b>Add account</b>, site <i>Amazon (order receipts)</i>. SD then reads Your Orders once a day and saves each order's invoice as a PDF, with its items, charges and refunds.</p></div>`;
   const thisYear = new Date().getFullYear();
   const years = [...new Set([thisYear, ...d.orders.map(o => +String(o.date).slice(0, 4))])].sort((p, q) => q - p);
+  rcptClassify = d.classify || rcptClassify;
+  const toReview = d.orders.reduce((n, o) => n + (o.classifiable ? o.items.filter(needsReview).length : 0), 0);
+  // Open on what's waiting for you, across all years; otherwise on this year's orders.
+  if (rcpt.view == null) { rcpt.view = toReview ? "review" : "all"; if (rcpt.year == null && toReview) rcpt.year = 0; }
   if (rcpt.year == null) rcpt.year = years[0];
   const accounts = d.accounts.length ? d.accounts : [...new Map(d.orders.map(o => [o.accountId, { id: o.accountId, name: o.account }])).values()];
   if (rcpt.account && !accounts.some(a => a.id === rcpt.account)) rcpt.account = "";
-  const shown = d.orders.filter(o => (!rcpt.account || o.accountId === rcpt.account)
+  const dated = d.orders.filter(o => (!rcpt.account || o.accountId === rcpt.account)
     && (!+rcpt.year || +String(o.date).slice(0, 4) === +rcpt.year)
     && (!rcpt.month || +String(o.date).slice(5, 7) === +rcpt.month));
+  // In a classification view, each order shows only its items in that view.
+  const shown = rcpt.view === "all" ? dated
+    : dated.map(o => ({ ...o, items: o.items.filter(i => inRcptView(o, i)), partial: true })).filter(o => o.items.length);
 
   const sel = (k, label, opts) => `<select onchange="setRcpt('${k}',this.value)" aria-label="${label}">${opts.map(([v, t]) => `<option value="${esc(v)}" ${String(rcpt[k] ?? "") === String(v) ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
   const q = new URLSearchParams({ key: KEY });
   if (+rcpt.year) q.set("year", rcpt.year);
   if (rcpt.month) q.set("month", rcpt.month);
   if (rcpt.account) q.set("account", rcpt.account);
+  const views = [["review", `To review (${toReview})`], ["business", "Business"], ["personal", "Personal"], ["ignored", "Ignored"], ["all", "All items"]];
   const bar = `<div class="rbar">
+      ${sel("view", "Show", views)}
+      ${rcpt.view === "business" ? sel("entity", "Business", [["", "All businesses"], ...rcptClassify.entities.map(e => [e, e])])
+        + sel("category", "Category", [["", "All categories"], ...rcptClassify.categories.map(c => [c, c])]) : ""}
       ${sel("year", "Year", [...years.map(y => [y, y]), [0, "All years"]])}
       ${sel("month", "Month", [["", "All months"], ...Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1)])])}
       ${accounts.length > 1 ? sel("account", "Account", [["", "All accounts"], ...accounts.map(a => [a.id, a.name])]) : ""}
@@ -896,9 +933,158 @@ async function renderReceipts() {
       <span id="receiptRefund" hidden><span class="rstate refund"></span></span>
     </div>`;
   const period = `${rcpt.month ? monthName(+rcpt.month) + " " : ""}${year || "any year"}`;
+  const viewWord = { review: "items to review", business: "business items", personal: "personal items", ignored: "ignored items" }[rcpt.view];
   const list = shown.length ? shown.map(orderHtml).join("") + `<div class="empty" id="rcptNoMatch" hidden>No orders match your search.</div>`
+    : viewWord ? `<div class="empty">No ${viewWord} for ${esc(period)}${rcpt.account ? " in this account" : ""}.</div>`
     : `<div class="empty">No orders for ${esc(period)}.${year && year < thisYear ? ` Under <b>More</b>, choose <b>Read all ${year} orders</b> to read them from the site.` : ""}</div>`;
-  return `<h2 class="receipts-title">Receipts</h2>` + sources + bar + totals + list;
+  return `<h2 class="receipts-title">Receipts</h2>` + sources + bar + reviewBar(d, shown) + totals + breakdown(shown) + list + rulesHtml();
+}
+
+// ---- Classifying receipt items
+const needsReview = i => i.state === "new" || i.state === "suggested";
+function inRcptView(o, i) {
+  const c = i.classification;
+  switch (rcpt.view) {
+    case "review": return o.classifiable && needsReview(i);
+    case "business": return i.state === "confirmed" && c?.purpose === "business"
+      && (!rcpt.entity || c.entity === rcpt.entity) && (!rcpt.category || c.category === rcpt.category);
+    case "personal": return i.state === "confirmed" && c?.purpose === "personal";
+    case "ignored": return i.state === "ignored";
+    default: return true;
+  }
+}
+const clsLabel = c => !c ? "" : c.purpose === "personal" ? "Personal" : `Business · ${c.entity} · ${c.category}`;
+
+/** What's waiting, and the buttons that handle the usual case. */
+function reviewBar(d, shown) {
+  if (rcpt.view !== "review") return "";
+  const fresh = shown.reduce((n, o) => n + o.items.filter(i => i.state === "new").length, 0);
+  const ask = rcptClassify.categorizer && fresh
+    ? `<button data-op="categorize" onclick="categorizeNow(this)">Get suggestions for ${fresh} new item${fresh === 1 ? "" : "s"}</button>` : "";
+  const none = !rcptClassify.categories.length
+    ? `<span class="sub">No categories are set up: list them under <code>receipts.categories</code> in config.yaml.</span>` : "";
+  return `<div class="rreview">
+      <button class="primary" data-op="accept-shown" onclick="acceptShown(this)">Accept all suggestions shown</button>
+      ${ask}${none}
+      <span class="sub">Suggestions marked with a dashed outline are ones the AI was unsure of.</span>
+    </div>`;
+}
+
+/** Business totals by business and category, for the items shown. */
+function breakdown(shown) {
+  if (rcpt.view !== "business") return "";
+  const sums = new Map();
+  for (const o of shown) for (const i of o.items) {
+    const k = `${i.classification.entity} · ${i.classification.category}`;
+    sums.set(k, (sums.get(k) || 0) + i.amount);
+  }
+  return sums.size ? `<div class="rbreak">${[...sums].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<span>${esc(k)} <b>${money(v)}</b></span>`).join("")}</div>` : "";
+}
+
+function rulesHtml() {
+  const rules = rcptClassify.rules || [];
+  if (!rules.length) return "";
+  return `<details class="rrules"><summary>Rules (${rules.length})</summary>
+      <p class="sub">Items a rule matches are classified when they're recorded. Make one with <b>Change…</b> on an item.</p>
+      <ul>${rules.map(r => `<li>${esc(r.text)} <span class="sub">matched ${r.matched}</span>
+        <button class="linkbtn" data-op="rule:${esc(r.id)}" onclick="removeRule('${esc(r.id)}',this)">Remove</button></li>`).join("")}</ul>
+    </details>`;
+}
+
+/** An item's classification, or its suggestion with the buttons to decide it. */
+function clsHtml(o, i) {
+  if (!o.classifiable) return "";
+  const key = esc(i.key);
+  const s = i.suggestion;
+  const editor = (label, start) => {
+    const v = start || { purpose: "business", entity: rcptClassify.defaultEntity || rcptClassify.entities[0], category: "" };
+    const personal = v.purpose === "personal";
+    const opts = (list, cur) => list.map(x => `<option ${x === cur ? "selected" : ""}>${esc(x)}</option>`).join("");
+    return `<details class="classify"><summary>${label}</summary>
+      <form class="cedit" onsubmit="saveClassify(event,this,'${key}')">
+        <select name="purpose" aria-label="Purpose" onchange="this.form.entity.disabled=this.form.category.disabled=this.value==='personal'">
+          <option value="business" ${personal ? "" : "selected"}>Business</option><option value="personal" ${personal ? "selected" : ""}>Personal</option></select>
+        <select name="entity" aria-label="Business" ${personal ? "disabled" : ""}>${opts(rcptClassify.entities, v.entity)}</select>
+        <select name="category" aria-label="Category" ${personal ? "disabled" : ""}>${v.category ? "" : `<option value="">Category…</option>`}${opts(rcptClassify.categories, v.category)}</select>
+        <select name="rule" aria-label="Apply to" onchange="this.form.ruleText.hidden=this.value!=='title'">
+          <option value="">Just this item</option>
+          ${i.seller ? `<option value="seller">Every item sold by ${esc(i.seller)}</option>` : ""}
+          <option value="title">Every item whose title contains…</option>
+          ${i.productId ? `<option value="product">This product, every time</option>` : ""}
+        </select>
+        <input name="ruleText" hidden aria-label="Title text to match" value="${esc(i.title.slice(0, 40))}">
+        <button class="primary">Save</button>
+      </form></details>`;
+  };
+  if (i.state === "confirmed") {
+    const by = { person: "by you", rule: "by a rule", categorizer: "by the AI" }[i.confirmedBy] || "";
+    return `<div class="cls"><span class="cchip done ${i.classification?.purpose}">✓ ${esc(clsLabel(i.classification))}</span><span class="why">${by}</span>
+      ${editor("Change…", i.classification)}
+      <button class="linkbtn" data-op="item:${key}" onclick="itemsDo('reset',['${key}'],this)">Undo</button></div>`;
+  }
+  if (i.state === "ignored")
+    return `<div class="cls"><span class="cchip">Ignored</span>
+      <button class="linkbtn" data-op="item:${key}" onclick="itemsDo('reset',['${key}'],this)">Undo</button></div>`;
+  const unsure = s?.confidence != null && s.confidence < 0.7;
+  const why = !s ? `<span class="why">No suggestion yet</span>`
+    : `<span class="cchip ${s.value.purpose}${unsure ? " unsure" : ""}">${esc(clsLabel(s.value))}</span>
+       <span class="why">${s.source === "rule" ? "Rule" : `AI${s.confidence != null ? ` ${Math.round(s.confidence * 100)}%` : ""}`}${s.reason ? `: ${esc(s.reason)}` : ""}</span>`;
+  return `<div class="cls">${why}
+      ${s ? `<button class="primary" data-op="item:${key}" onclick="acceptItems(['${key}'],this)">Accept</button>` : ""}
+      ${s?.value.purpose !== "personal" ? `<button data-op="item:${key}" onclick="setPersonal('${key}',this)">Personal</button>` : ""}
+      ${editor(s ? "Change…" : "Business…", s?.value.purpose === "business" ? s.value : null)}
+      <button class="linkbtn" data-op="item:${key}" onclick="itemsDo('ignore',['${key}'],this)">Ignore</button>
+    </div>`;
+}
+
+function postJson(path, body) {
+  return api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+async function acceptItems(keys, btn) {
+  const r = await working(btn, "Accepting…", () => postJson("/receipts/items/accept", { keys }));
+  if (r) toast(`Confirmed ${r.confirmed} item${r.confirmed === 1 ? "" : "s"}.`);
+  render();
+}
+/** Every suggestion in the orders shown (after search), confirmed once you say yes to the count. */
+async function acceptShown(btn) {
+  const keys = [...document.querySelectorAll(".order[data-search]")].filter(el => el.style.display !== "none")
+    .flatMap(el => [...el.querySelectorAll("[data-suggested]")].map(x => x.dataset.suggested));
+  if (!keys.length) return toast("No suggestions are shown.", "warn");
+  if (!confirm(`Confirm the suggestions on ${keys.length} item${keys.length === 1 ? "" : "s"} as they are shown?`)) return;
+  await acceptItems(keys, btn);
+}
+async function setPersonal(key, btn) {
+  const r = await working(btn, "Saving…", () => postJson("/receipts/items/set", { key, purpose: "personal" }));
+  if (r) toast("Marked personal.");
+  render();
+}
+async function saveClassify(e, form, key) {
+  e.preventDefault();
+  const f = form.elements;
+  const purpose = f.purpose.value;
+  if (purpose === "business" && !f.category.value) return toast("Choose a category.", "warn");
+  const rule = f.rule.value === "title" ? (f.ruleText.value.trim() ? `title=${f.ruleText.value.trim()}` : "") : f.rule.value;
+  const body = { key, purpose, entity: purpose === "business" ? f.entity.value : null, category: purpose === "business" ? f.category.value : null, rule: rule || null };
+  const r = await working(form.querySelector("button"), "Saving…", () => postJson("/receipts/items/set", body));
+  if (r) toast(r.rule ? `Saved, and made a rule: ${r.rule}.${r.applied ? ` It also classified ${r.applied} other item${r.applied === 1 ? "" : "s"} waiting for review.` : ""}` : "Saved.");
+  render();
+}
+async function itemsDo(verb, keys, btn) {
+  const r = await working(btn, verb === "ignore" ? "Ignoring…" : "Undoing…", () => postJson(`/receipts/items/${verb}`, { keys }));
+  if (r) toast(verb === "ignore" ? "Ignored." : "Back to review. It gets a suggestion at the next check.");
+  render();
+}
+async function removeRule(id, btn) {
+  if (!confirm("Remove this rule? Items it already classified stay as they are.")) return;
+  const r = await working(btn, "Removing…", () => api(`/receipts/rules/${encodeURIComponent(id)}`, { method: "DELETE" }));
+  if (r !== undefined) toast("Rule removed.");
+  render();
+}
+async function categorizeNow(btn) {
+  toast("Asking for suggestions. This can take a few minutes.", "busy");
+  const r = await working(btn, "Getting suggestions…", () => post("/receipts/categorize"));
+  if (r) toast(r.error ? `Couldn't get suggestions: ${r.error}` : `${r.suggested} item${r.suggested === 1 ? "" : "s"} got a suggestion.`, r.error ? "bad" : "ok");
+  render();
 }
 
 function receiptSource(a, year, pendingDetails) {
@@ -937,15 +1123,20 @@ function orderHtml(o) {
     ?? (o.refunded ? ["refund", "Partial refund"] : null);
   const breakdown = i => [`${i.quantity} × ${money(i.unitPrice)}`, i.tax ? `tax ${money(i.tax)}` : "", i.shipping ? `shipping ${money(i.shipping)}` : "",
     i.discount ? `discount −${money(i.discount)}` : "", i.refunded ? `refunded −${money(i.refunded)}` : ""].filter(Boolean).join(", ");
-  const items = o.items.length ? `<table>${o.items.map(i => `<tr>
-      <td>${esc(i.title)}${i.seller ? `<div class="sub">Sold by ${esc(i.seller)}</div>` : ""}</td>
+  const items = o.items.length ? `<table>${o.items.map(i => `<tr${i.state === "suggested" && i.suggestion && o.classifiable ? ` data-suggested="${esc(i.key)}"` : ""}>
+      <td>${esc(i.title)}${i.seller ? `<div class="sub">Sold by ${esc(i.seller)}</div>` : ""}${clsHtml(o, i)}</td>
       <td class="muted">${i.quantity > 1 ? `×${i.quantity}` : ""}</td>
       <td class="amt" title="${esc(breakdown(i))}">${money(i.amount)}</td></tr>`).join("")}</table>`
     : o.detailsPending ? "" : `<div class="sub">No items read.</div>`;
   const foot = [o.subtotal ? `Items ${money(o.subtotal)}` : "", o.shipping ? `shipping ${money(o.shipping)}` : "", o.discount ? `discounts −${money(o.discount)}` : "",
     o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
     (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
-  return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${o.total}" data-refunded="${o.refunded}">
+  // In a classification view the totals count the items shown (their amounts are after refunds).
+  const shownTotal = o.partial ? o.items.reduce((n, i) => n + i.amount, 0) : o.total;
+  const suggested = o.classifiable ? o.items.filter(i => i.state === "suggested" && i.suggestion).map(i => i.key) : [];
+  const acceptAll = suggested.length > 1
+    ? `<button data-op="order:${esc(o.id)}" onclick="acceptItems(${esc(JSON.stringify(suggested))},this)">Accept all ${suggested.length}</button>` : "";
+  return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${shownTotal}" data-refunded="${o.partial ? 0 : o.refunded}">
     <div class="ohead"><b>${day(o.date)}</b><span class="retailer" data-retailer="${esc(o.retailerId)}">${esc(source)}</span><span class="num">${esc(o.orderNumber)}</span>
       ${o.retailer && o.showAccount ? `<span class="sub">Account: ${esc(o.account)}</span>` : ""}
       ${status ? `<span class="rstate ${status[0]}">${status[1]}</span>` : ""}
@@ -954,7 +1145,7 @@ function orderHtml(o) {
       ${o.job ? `<span class="pill" title="Job or PO name given at checkout">${esc(o.job)}</span>` : ""}
       ${o.backfilled ? `<span class="pill" title="Read when you asked for a year's orders">older</span>` : ""}
       <span class="tot">${money(o.total)}</span>
-      ${o.hasFile ? `<button class="linkbtn ropen" onclick="openReceipt('${esc(o.id)}')">Open PDF</button>` : ""}</div>
+      ${o.hasFile ? `<button class="linkbtn ropen" onclick="openReceipt('${esc(o.id)}')">Open PDF</button>` : ""}${acceptAll}</div>
     ${items}
     ${foot ? `<div class="ofoot">${foot}</div>` : ""}
   </div>`;
@@ -1800,7 +1991,7 @@ async function render({ focusSection = false } = {}) {
 }
 /** A refresh would close an open menu under the pointer: wait until it's closed. */
 function renderUnlessMenuOpen() {
-  if (document.querySelector("details.more[open]")) { timer = setTimeout(renderUnlessMenuOpen, 3000); return; }
+  if (document.querySelector("details.more[open], details.classify[open]")) { timer = setTimeout(renderUnlessMenuOpen, 3000); return; }
   render();
 }
 

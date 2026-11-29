@@ -376,6 +376,35 @@ public sealed class ReceiptClassifier(AppConfig config, IReceiptStore store, IRe
                     i.Classification!.Purpose == Purpose.Business ? "business" : "personal", i.Classification.Entity, i.Classification.Category)))
             .Take(count).ToList();
 
+    /// <summary>
+    /// Adds a rule and applies it to the items still waiting for review (new or suggested) that it
+    /// matches, as it would have if it had existed when they were recorded. Confirmed and ignored
+    /// items stay as they are. Returns how many items it classified.
+    /// </summary>
+    public async Task<int> AddRuleAsync(ReceiptRule rule, CancellationToken ct = default)
+    {
+        await rules.AddAsync(rule, ct);
+        var now = clock.GetUtcNow();
+        var value = RuleEngine.Normalize(rule.Set, Entities, Categories);
+        var suggestion = new Suggestion(value, SuggestionSource.Rule, null, rule.Describe(), rule.Id, now);
+        var confirm = config.Receipts.AutoConfirmRules;
+        var n = 0;
+        foreach (var order in (await store.GetAsync(null, ct)).Where(o => Classifiable(o) && o.Items.Any(i => NeedsReview(i) && RuleEngine.Matches(rule, i))))
+            await store.UpdateAsync(order.Id, o =>
+            {
+                foreach (var item in o.Items.Where(i => NeedsReview(i) && RuleEngine.Matches(rule, i)))
+                {
+                    item.State = confirm ? ItemState.Confirmed : ItemState.Suggested;
+                    item.Suggestion = suggestion;
+                    item.Classification = confirm ? value : null;
+                    item.ConfirmedBy = confirm ? SuggestionSource.Rule : null;
+                    n++;
+                }
+            }, ct);
+        if (n > 0) await rules.CountMatchesAsync(new Dictionary<string, int> { [rule.Id] = n }, ct);
+        return n;
+    }
+
     // ---- A person's decisions ----
 
     /// <summary>Confirms the suggestions on these items. Returns how many were confirmed (items without a suggestion are skipped).</summary>
