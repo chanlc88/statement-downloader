@@ -1078,7 +1078,10 @@ async function renderAccount(id, assist) {
       <h3 class="section-title" id="account-history-title">${historyTitle}</h3>
       ${a.kind === "receipt" ? ordersByYearHtml(a, d.orders || []) : documentsHtml(a, d.documents, d.gaps)}
     </section>
-    <h3>Sign-ins</h3>${signInsHtml(d.signIns, a.id)}`;
+    <section aria-labelledby="account-sign-ins-title">
+      <h3 class="section-title" id="account-sign-ins-title">Sign-ins</h3>
+      ${signInsHtml(d.signIns, a.id)}
+    </section>`;
 }
 
 /** A receipt account's orders by year, with the button that reads a whole year. */
