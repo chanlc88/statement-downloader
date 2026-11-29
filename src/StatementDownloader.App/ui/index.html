@@ -88,13 +88,13 @@
   .hint { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
   .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip, .tag { border-radius: 999px; background: color-mix(in srgb, var(--tag-color, var(--chip)) 10%, var(--chip)); color: var(--tag-color, var(--chip-text)); font-weight: 600; }
-  [data-tag="bank" i] { --tag-color: light-dark(#24577b, #add3f3); }
-  [data-tag="credit-card" i] { --tag-color: light-dark(#096055, #a0dfce); }
-  [data-tag="receipts" i] { --tag-color: light-dark(#853f24, #f4bc9d); }
-  [data-tag="insurance" i] { --tag-color: light-dark(#4d5b2a, #c7d79f); }
-  [data-tag="mortgage" i] { --tag-color: light-dark(#604d67, #d6c0df); }
-  [data-tag="utility" i] { --tag-color: light-dark(#735409, #f0d080); }
+  .chip, .tag { border-radius: 999px; background: var(--tag-fill, var(--chip)); color: var(--tag-color, var(--chip-text)); font-weight: 600; }
+  [data-tag="bank" i] { --tag-fill: light-dark(#b1d4fa, #244e7e); --tag-color: light-dark(#204d87, #c7e1ff); }
+  [data-tag="credit-card" i] { --tag-fill: light-dark(#f5cf78, #6f4c06); --tag-color: light-dark(#654300, #ffe3a0); }
+  [data-tag="receipts" i] { --tag-fill: light-dark(#f1ad91, #713a2b); --tag-color: light-dark(#742f1a, #ffd0bd); }
+  [data-tag="insurance" i] { --tag-fill: light-dark(#c5d49a, #465326); --tag-color: light-dark(#45541c, #dde9b0); }
+  [data-tag="mortgage" i] { --tag-fill: light-dark(#d9c4e6, #51385f); --tag-color: light-dark(#59406b, #ead5fa); }
+  [data-tag="utility" i] { --tag-fill: light-dark(#9fdcd0, #23574d); --tag-color: light-dark(#07574e, #b8f0e4); }
   .chip { font-size: var(--fs-small); padding: 3px 10px; }
   .chip[aria-pressed="true"] { background: var(--tag-color, var(--accent)); color: var(--on-accent); }
   .tag { display: inline-block; font-size: var(--fs-micro); padding: 1px 7px; margin-left: 4px; }
