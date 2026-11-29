@@ -50,6 +50,36 @@ public static class HomeDepotParsers
 
     public static bool IsStoreReceipt(string number) => StoreReceipt.IsMatch(number);
 
+    /// <summary>
+    /// The number printed on a store receipt: "6986 00052 03914 06/07/26" is store 6986, register
+    /// 00052, transaction 03914. Home Depot's links and Order Details can show it rewritten (a
+    /// transaction number starting with 0 has been shown as "39140"); the printed one is the real one.
+    /// </summary>
+    public static string? PrintedReceiptNumber(string receiptText, DateOnly date) =>
+        Regex.Matches(receiptText, @"\b\d{4}\s+(\d{5})\s+(\d{5})\s+(\d{2}/\d{2}/\d{2})\b")
+            .Where(m => DateOnly.TryParseExact(m.Groups[3].Value, "MM/dd/yy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) && d == date)
+            .Select(m => $"{m.Groups[1].Value}-{m.Groups[2].Value}")
+            .FirstOrDefault();
+
+    /// <summary>
+    /// Two numbers for the same store receipt, one of them rewritten by Home Depot: the same register,
+    /// and the same transaction digits apart from leading and trailing zeros ("03914" and "39140").
+    /// </summary>
+    public static bool SameStoreReceipt(string a, string b) =>
+        IsStoreReceipt(a) && IsStoreReceipt(b) && a[..5] == b[..5] && a[6..].Trim('0') == b[6..].Trim('0');
+
+    /// <summary>
+    /// The number to record a purchase under: an already-recorded store receipt from the same day whose
+    /// number Home Depot has since rewritten keeps its record, so it isn't recorded twice.
+    /// </summary>
+    public static string RecordKey(HdListed listed, IEnumerable<KnownOrder> known)
+    {
+        if (listed.Online) return listed.Key;
+        var sameDay = known.Where(k => k.OrderDate == listed.Date).ToList();
+        if (sameDay.Any(k => k.OrderNumber == listed.Key)) return listed.Key;
+        return sameDay.FirstOrDefault(k => SameStoreReceipt(k.OrderNumber, listed.Key))?.OrderNumber ?? listed.Key;
+    }
+
     public static Regex DetailsError { get; } = new(@"(?:Oops!+\s*)?Something went wrong\b", RegexOptions.IgnoreCase);
 
     public static bool SameHistoryPurchase(string original, string current)

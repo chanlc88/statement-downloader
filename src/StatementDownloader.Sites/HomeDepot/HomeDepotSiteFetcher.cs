@@ -85,7 +85,9 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         bool Wanted(HdListed l) => (ctx.Backfill is not { Count: > 0 } ranges || ranges.Any(r => r.Contains(l.Date)))
             && (!known.TryGetValue(l.Key, out var k) || Receipts.NeedsReread(k, l.Signature, today, now,
                 retryPendingDetails: ctx.Interactive, watchForUpdates: l.Online));
-        var wanted = HomeDepotParsers.Group(listed).Where(Wanted).OrderByDescending(l => l.Date).ToList();
+        var wanted = HomeDepotParsers.Group(listed)
+            .Select(l => l with { Key = HomeDepotParsers.RecordKey(l, ctx.KnownOrders) })
+            .Where(Wanted).OrderByDescending(l => l.Date).ToList();
 
         await using var pdf = new PagePdf();
         var orders = new List<FoundOrder>();
@@ -101,7 +103,7 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             FoundOrder? found = null;
             if ((!alreadyPending || ctx.Interactive) && errors.GetValueOrDefault(l.Online) < 2)
             {
-                var detail = await ReadDetailsAsync(page, browser, pdf, ctx, l, ct);
+                var detail = await ReadDetailsAsync(page, browser, pdf, ctx, l, recorded: known.ContainsKey(l.Key), ct);
                 found = detail.Order;
                 if (detail.PageError) errors[l.Online] = errors.GetValueOrDefault(l.Online) + 1;
                 await Task.Delay(Pause, ct);
@@ -188,7 +190,13 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             }
             """), JsonFile.Options) ?? [];
 
-    private async Task<(FoundOrder? Order, bool PageError)> ReadDetailsAsync(IPage page, IBrowserContext browser, PagePdf pdf, SiteContext ctx, HdListed listed, CancellationToken ct)
+    private static string? PrintedNumber(string pdfPath, DateOnly date)
+    {
+        try { return HomeDepotParsers.PrintedReceiptNumber(PdfText.Extract(pdfPath), date); }
+        catch (Exception) { return null; }   // not readable as text: keep the listed number
+    }
+
+    private async Task<(FoundOrder? Order, bool PageError)> ReadDetailsAsync(IPage page, IBrowserContext browser, PagePdf pdf, SiteContext ctx, HdListed listed, bool recorded, CancellationToken ct)
     {
         // Capture only status codes from the merchant's own requests, with no URLs, tokens or headers.
         var statuses = new System.Collections.Concurrent.ConcurrentDictionary<int, int>();
@@ -278,6 +286,13 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             if (!await TryDownloadReceiptAsync(page, path, ctx) && !await SaveReceiptAsync(page, browser, pdf, path, ctx))
                 await pdf.SaveAsync(page, path, Origin);
             if (!PdfText.LooksLikePdf(await File.ReadAllBytesAsync(path, ct))) return (null, false);
+            // A new store receipt is recorded under the number printed on it, which Home Depot's
+            // pages can show rewritten. One already on record keeps its number.
+            if (!recorded && !listed.Online && PrintedNumber(path, listed.Date) is { } printed && printed != listed.Key)
+            {
+                ctx.Log.LogInformation("{Site}: receipt {Listed} is printed as {Printed}; recorded as printed", SiteId, listed.Key, printed);
+                found = found with { OrderNumber = printed };
+            }
             return (found with { InvoiceTempPath = path }, false);
         }
         catch (Exception ex) when (ex is PlaywrightException or TimeoutException or System.Text.Json.JsonException or IOException or SiteLayoutException)

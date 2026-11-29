@@ -48,6 +48,32 @@ public sealed class HomeDepotTests
 
     private static HdListed Listed(string key = "00009-11111") => new(key, key, new DateOnly(2026, 11, 27), 16.03m, null, "https://example/", "sig");
 
+    [Fact]
+    public void Reads_the_number_printed_on_a_store_receipt()
+    {
+        const string text = "100 EXAMPLE RD NE 0101 00009 01234 11/27/26 02:41 PM SALE SELF CHECKOUT ... TOTAL $16.03 ... 0101 11/27/26 02:41 PM 0101 9 01234 11/27/2026 0744";
+        Assert.Equal("00009-01234", HomeDepotParsers.PrintedReceiptNumber(text, new DateOnly(2026, 11, 27)));
+        Assert.Null(HomeDepotParsers.PrintedReceiptNumber(text, new DateOnly(2026, 11, 28)));   // another day's receipt
+        Assert.Null(HomeDepotParsers.PrintedReceiptNumber("Order Summary $16.03", new DateOnly(2026, 11, 27)));
+    }
+
+    [Fact]
+    public void A_receipt_whose_number_Home_Depot_rewrote_keeps_its_record()
+    {
+        var day = new DateOnly(2026, 11, 27);
+        var known = new[] { new KnownOrder("00009-01234", day, OrderStatus.Charged, DateTimeOffset.UtcNow, "sig") };
+        // Home Depot's link now shows the transaction 01234 as 12340.
+        Assert.Equal("00009-01234", HomeDepotParsers.RecordKey(Listed("00009-12340") with { Date = day }, known));
+        Assert.True(HomeDepotParsers.SameStoreReceipt("00009-01234", "00009-12340"));
+        // Not the same: another register, other digits, another day, or an exact record of its own.
+        Assert.False(HomeDepotParsers.SameStoreReceipt("00008-01234", "00009-12340"));
+        Assert.False(HomeDepotParsers.SameStoreReceipt("00009-01234", "00009-12345"));
+        Assert.Equal("00009-12340", HomeDepotParsers.RecordKey(Listed("00009-12340") with { Date = day.AddDays(1) }, known));
+        var both = known.Append(known[0] with { OrderNumber = "00009-12340" });
+        Assert.Equal("00009-12340", HomeDepotParsers.RecordKey(Listed("00009-12340") with { Date = day }, both));
+        Assert.Equal("WH10000001", HomeDepotParsers.RecordKey(Listed("WH10000001") with { Date = day }, known));
+    }
+
     [Theory]
     [InlineData("Oops!! Something went wrong. Please refresh page", true)]
     [InlineData("Something went wrong", true)]
