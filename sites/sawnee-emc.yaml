@@ -9,7 +9,7 @@ verified: 2026-11-29
 notes: >
   SmartHub, an Angular app: Bill & Pay → Billing History is a table of bills (Billing Date, Total
   Due, View Bill) for every account on the login, ten to a page; the page size is set to 100 so
-  all of them show. View Bill opens the PDF in a new tab. Reach the list through the menu —
+  all of them show. View Bill opens the PDF in a new tab; it is fetched with the app's sign-in token. Reach the list through the menu —
   SmartHub pages opened by their address can stay blank. Set siteOptions.account to the
   10-digit account number; only that account's rows are read, and a PDF for another account is
   never filed under it.
@@ -43,6 +43,11 @@ documents:
     amount: { selector: "[data-label='Total Due']", pattern: '(-?\$[\d,]+\.\d{2})' }
     link: { selector: 'a[data-cy=viewBillLink]' }
   download: popup
+  # The bill links answer only requests carrying the token SmartHub's script adds to its calls
+  # (a browser restarted with a remembered sign-in gets 401 otherwise).
+  requestHeaders:
+    Authorization: 'Bearer {localStorage:authentication.loginResponse.authorizationToken}'
+    X-NISC-SMARTHUB-USERNAME: '{localStorage:authentication.loginResponse.username}'
 
 parse:
   require: 'Sawnee EMC'

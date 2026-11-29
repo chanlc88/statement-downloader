@@ -345,7 +345,9 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
     /// Clicks something that opens the PDF in a new window and saves it. Handles a window that
     /// downloads, one pointed at a normal URL, and one pointed at a <c>blob:</c> URL made by the page.
     /// </summary>
-    protected static async Task<string?> DownloadByPopupAsync(IPage page, IBrowserContext browser, ILocator target, string workDir, string name)
+    /// <param name="headers">Sent with the page's own request for the PDF; see <c>documents.requestHeaders</c>.</param>
+    protected static async Task<string?> DownloadByPopupAsync(IPage page, IBrowserContext browser, ILocator target, string workDir, string name,
+        IReadOnlyDictionary<string, string>? headers = null)
     {
         var path = Path.Combine(workDir, name);
         var popup = await page.RunAndWaitForPopupAsync(() => target.ClickAsync(), new PageRunAndWaitForPopupOptions { Timeout = 60_000 });
@@ -358,20 +360,57 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
             while (DateTime.UtcNow < deadline && !downloaded.Task.IsCompleted && popup.Url is "" or "about:blank")
                 await Task.Delay(500);
             if (downloaded.Task.IsCompleted) await (await downloaded.Task).SaveAsAsync(path);
+            // A blob URL can be read from the page that made it.
             else if (popup.Url.StartsWith("blob:", StringComparison.Ordinal))
-            {
-                // A blob URL can be read from the page that made it.
-                var base64 = await page.EvaluateAsync<string>(
-                    """async url => { const b = await (await fetch(url)).blob(); return await new Promise(r => { const f = new FileReader(); f.onload = () => r(String(f.result).split(',')[1] ?? ''); f.readAsDataURL(b); }); }""",
-                    popup.Url);
-                await File.WriteAllBytesAsync(path, Convert.FromBase64String(base64));
-            }
+                await File.WriteAllBytesAsync(path, await FetchInPageAsync(page, popup.Url) ?? []);
             else if (popup.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                return await DownloadPdfAsync(browser, popup.Url, workDir, name);
+            {
+                // Ask the page that opened the window first: in a browser the person signed in to, its
+                // own request carries the site's cookies, plus any headers the recipe names (SmartHub's
+                // bill links need the token its script adds to its calls).
+                if (await FetchInPageAsync(page, popup.Url, headers) is { } bytes && PdfText.LooksLikePdf(bytes))
+                    await File.WriteAllBytesAsync(path, bytes);
+                else return await DownloadPdfAsync(browser, popup.Url, workDir, name);
+            }
             else return null;
         }
         finally { await popup.CloseAsync(); }
         return PdfText.LooksLikePdf(await File.ReadAllBytesAsync(path)) ? path : null;
+    }
+
+    /// <summary>Fetches a URL from inside the page, with its cookies; null when the page can't (e.g. another site's URL).</summary>
+    private static async Task<byte[]?> FetchInPageAsync(IPage page, string url, IReadOnlyDictionary<string, string>? headers = null)
+    {
+        try
+        {
+            // Header values may name local storage: {localStorage:key} or {localStorage:key.field} for a JSON value's field.
+            var base64 = await page.EvaluateAsync<string?>(
+                """
+                async ([url, templates]) => {
+                  // Keys may contain dots themselves: the longest leading part that is a key, then a JSON path.
+                  const fromStorage = ref => {
+                    const parts = ref.split('.');
+                    for (let i = parts.length; i > 0; i--) {
+                      const raw = localStorage.getItem(parts.slice(0, i).join('.'));
+                      if (raw === null) continue;
+                      if (i === parts.length) return raw;
+                      try { let v = JSON.parse(raw); for (const p of parts.slice(i)) v = v?.[p]; return v == null ? '' : String(v); }
+                      catch { return ''; }
+                    }
+                    return '';
+                  };
+                  const headers = {};
+                  for (const [k, t] of Object.entries(templates)) headers[k] = t.replace(/\{localStorage:([^}]+)\}/g, (_, ref) => fromStorage(ref));
+                  const r = await fetch(url, { credentials: 'include', headers });
+                  if (!r.ok) return null;
+                  const b = await r.blob();
+                  return await new Promise(res => { const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1] ?? ''); f.readAsDataURL(b); });
+                }
+                """,
+                new object[] { url, headers ?? new Dictionary<string, string>() });
+            return base64 is null ? null : Convert.FromBase64String(base64);
+        }
+        catch (PlaywrightException) { return null; }
     }
 
     /// <summary>Saves a screenshot and the page HTML (no passwords: typed values aren't in the HTML).</summary>

@@ -233,7 +233,7 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
             var path = d.Download switch
             {
                 "click" => await DownloadByClickAsync(page, linkElement, ctx.WorkDir, name, list.Confirm, list.Settle is { } st ? Durations.Parse(st) : null),
-                "popup" => await DownloadByPopupAsync(page, browser, linkElement, ctx.WorkDir, name),
+                "popup" => await DownloadByPopupAsync(page, browser, linkElement, ctx.WorkDir, name, d.RequestHeaders),
                 _ => await DownloadPdfAsync(browser, new Uri(new Uri(baseUrl), doc.Link).ToString(), ctx.WorkDir, name),
             };
             if (path is null)

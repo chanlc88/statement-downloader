@@ -94,6 +94,12 @@ public sealed class DocumentsRecipe
     /// <c>popup</c>: click it; the site opens the PDF in a new window (often a <c>blob:</c> URL), which is saved and closed.
     /// </summary>
     public string Download { get; set; } = "fetch";
+    /// <summary>
+    /// With <c>download: popup</c>: headers sent with the page's own request for the PDF, for sites whose
+    /// PDF links need the sign-in token the site's script adds to its calls. A value may use
+    /// <c>{localStorage:key}</c> or <c>{localStorage:key.field}</c> (a field of a JSON value).
+    /// </summary>
+    public Dictionary<string, string> RequestHeaders { get; set; } = [];
     /// <summary>On the first run (nothing on record), how far back to download.</summary>
     public string FirstRunLookback { get; set; } = "400d";
     /// <summary>
