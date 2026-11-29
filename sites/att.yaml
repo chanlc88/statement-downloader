@@ -32,7 +32,7 @@ documents:
       timeout: 60s
   list:
     rows: "[data-testid=activity-list-container] > [data-testid^=history_activityDetails_accordion_]"
-    # "Bill Oct 11 - Nov 10 $60.23": the period's first day, and the amount.
+    # "Bill Oct 11 - Nov 10 $31.00": the period's first day, and the amount.
     date: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '([A-Z][a-z]{2} \d{1,2}(?:, \d{4})?) - ' }
     amount: { selector: "[data-testid^=activityDetails_accordion_]", pattern: '(-?\$[\d,]+\.\d{2})' }
     expand: "[data-testid^=activityDetails_accordion_]"
