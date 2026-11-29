@@ -9,6 +9,7 @@ app, and each file's `tests:` samples run with `dotnet test`.
 | [bank-of-america](bank-of-america.yaml) | Bank of America bank and credit card statements (a Chrome window; a code on new devices) | 2026-11-25 |
 | [capital-one](capital-one.yaml) | Capital One credit card statements, Discover cards included, several cards on one login (a Chrome window; a code on new devices) | 2026-11-27 |
 | [chase](chase.yaml) | Chase bank and credit card statements (a visible window; a code on new devices) | 2026-11-20 |
+| [georgia-natural-gas](georgia-natural-gas.yaml) | Georgia Natural Gas, GA natural gas (a Chrome window) | 2026-11-29 |
 | [georgia-power](georgia-power.yaml) | Georgia Power, GA electric (a Chrome window; a human check that usually passes by itself) | 2026-11-20 |
 | [citi](citi.yaml) | Citi credit card statements, last 24 months, several cards on one login (a Chrome window; a code on new devices) | 2026-11-28 |
 | [dekalb-water](dekalb-water.yaml) | DeKalb County, GA water & sewer | 2026-11-20 |

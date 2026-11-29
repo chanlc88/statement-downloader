@@ -1,0 +1,62 @@
+# Georgia Natural Gas (GNG), Atlanta-area natural gas marketer — bills from myaccount.gng.com.
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: georgia-natural-gas
+name: Georgia Natural Gas (GA natural gas)
+kind: bill
+region: US-GA
+website: https://www.gng.com
+verified: 2026-11-29
+notes: >
+  Billing & Usage → Bill History is a table of every bill since the account opened (Bill Date,
+  usage, charges, Total Amount); each date links to /ViewBill?BillDate=yyyyMMdd, which returns the
+  PDF. The PDF prints the account number as two parts with a hyphen ("1234567-123456789"): set
+  siteOptions.account to its last digits, and a PDF for another account is never filed under it.
+
+options:
+  account: The account number's last digits, e.g. "6789".
+
+signIn:
+  url: https://myaccount.gng.com/
+  username: '#Login_UserName'
+  password: '#Login_Password'
+  submit: '#loginFrameLoginButton'
+  signedIn: "a[href='/Logout']"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://myaccount.gng.com/BillHistory
+    - waitFor: "a[href*='ViewBill?BillDate=']"
+  list:
+    rows: "table tr:has(a[href*='ViewBill?BillDate='])"
+    date: { column: 1 }
+    amount: { column: 10 }
+    link: { selector: "a[href*='ViewBill?BillDate=']" }
+  download: fetch
+
+parse:
+  require: 'Georgia Natural Gas'
+  # "Billing Account Number Bill Date Current Charges … 1234567-123456789 03/24/2027 $31.00"
+  date: '\d{5,}-\d{5,} (\d{2}/\d{2}/\d{4}) \$'
+  dateFormats: ['MM/dd/yyyy']
+  accountNumber: 'Account Number (\d{5,}-\d{5,})'
+  accountOption: account
+  amount: 'Current GAS Service Charges (-?\$[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        $31.00 Billing Account Number Bill Date Current Charges Current Charges Due Past Due - Pay
+        Immediately 1234567-123456789 03/24/2027 $31.00 Credit Card $0.00 Page 1 of 2 A N OTHER
+        Explanation of Charges Previous Balance $12.00 Payments Received 12.00 CR Account Number
+        1234567-123456789 Balance Brought Forward $0.00 Current GAS Service Charges $31.00 Total
+        Amount Due $31.00 Georgia Natural Gas P.O. Box 1 Kennesaw, GA
+      expect: { date: 2027-03-24, amount: 31.00, accountNumber: '1234567-123456789' }
+    - text: 'SCANA Energy Bill Date 03/24/2027 Account Number 1234567 Total Due $31.00'
+      expect: null
+  rows:
+    - cells: ['03/24/2027', '30', '100', '20.000', '$0.00', '$20.00', '$9.00', '-$1.00', '$3.00', '$31.00']
+      link: '/ViewBill?BillDate=20270324'
+      expect: { date: 2027-03-24, amount: 31.00, url: '/ViewBill?BillDate=20270324' }
