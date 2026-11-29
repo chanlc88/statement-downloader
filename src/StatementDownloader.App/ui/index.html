@@ -1519,7 +1519,7 @@ function cancelEdit() {
 }
 
 const drawer = document.getElementById("drawer");
-const drawerSaving = () => drawer.open && busy($("#editor-save"));
+const drawerSaving = () => drawer.open && pending.has($("#editor-save")?.dataset.op);
 
 async function editInDrawer(id, btn) {
   const url = shownUrl;
