@@ -38,6 +38,52 @@ public sealed class SettingsServiceTests : IDisposable
     private static NewAccount Gas(string? site = "scana-energy", string folder = "Utilities/Gas/{year}", string? credential = "env:SD_TEST_LOGIN") =>
         new("SCANA Gas", site, "Personal", ["Utility", "gas"], null, credential, folder, "{date:yyyy-MM-dd}-Gas.pdf");
 
+    [Fact]
+    public async Task Rename_moves_all_accounts_and_preserves_the_groups_notification_rules()
+    {
+        using var s = Services();
+        var gas = await SettingsService.AddAccountAsync(s, Gas());
+        await SettingsService.ApplyAsync(s, new(null, [new("water", null, null, "PERSONAL")],
+            new(null, [new("Personal", ["personal@example.test"], false), new("Other team", ["other@example.test"], true)])));
+        File.WriteAllText(ConfigFile, File.ReadAllText(ConfigFile)
+            .Replace("\"Personal\":", "\"Personal\": # routing comment")
+            .Replace("\"Other team\":", "\"Other team\": # other group comment"));
+
+        await SettingsService.ApplyAsync(s, new(null, null, RenameGroup: new("personal", "Home: daytime")));
+
+        Assert.Equal("Home: daytime", s.Account("water").Group);
+        Assert.Equal("Home: daytime", s.Account(gas.Id).Group);
+        Assert.Null(s.Config.Notifications.Group("Personal"));
+        var group = Assert.IsType<NotificationGroupConfig>(s.Config.Notifications.Group("Home: daytime"));
+        Assert.False(group.Enabled);
+        Assert.Equal(["personal@example.test"], group.Email);
+        Assert.Equal(["other@example.test"], s.Config.Notifications.Group("Other team")!.Email);
+        var yaml = File.ReadAllText(ConfigFile);
+        Assert.Contains("\"Home: daytime\": # routing comment", yaml);
+        Assert.Contains("\"Other team\": # other group comment", yaml);
+        await Assert.ThrowsAsync<SettingsProblem>(() =>
+            SettingsService.ApplyAsync(s, new(null, null, RenameGroup: new("Home: daytime", "other TEAM"))));
+        Assert.Equal(yaml, File.ReadAllText(ConfigFile));
+    }
+
+    [Fact]
+    public async Task Bulk_move_updates_all_selected_accounts_or_none()
+    {
+        using var s = Services();
+        var gas = await SettingsService.AddAccountAsync(s, Gas());
+        var before = File.ReadAllText(ConfigFile);
+        await Assert.ThrowsAsync<SettingsProblem>(() =>
+            SettingsService.ApplyAsync(s, new(null, [new("water", null, null, "Combined"), new("missing", null, null, "Combined")])));
+        Assert.Equal(before, File.ReadAllText(ConfigFile));
+        Assert.Null(s.Account("water").Group);
+
+        await SettingsService.ApplyAsync(s, new(null, [new("water", null, null, "Combined"), new(gas.Id, null, null, "Combined")]));
+        Assert.All(s.Config.Accounts, account => Assert.Equal("Combined", account.Group));
+        await SettingsService.ApplyAsync(s, new(null, [new("water", null, null, "")]));
+        Assert.Null(s.Account("water").Group);
+        Assert.Equal("Combined", s.Account(gas.Id).Group);
+    }
+
     [Theory]
     [InlineData("../outside", "statement.pdf", "folder")]
     [InlineData("Statements/{year}", "statement.pdf", "fileName")]

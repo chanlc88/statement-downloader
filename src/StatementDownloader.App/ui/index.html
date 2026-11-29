@@ -82,7 +82,7 @@
   .dashbar .chips { flex: 1; }
   .list .lhead { padding: 7px 14px; background: var(--chip); font-size: var(--fs-small); font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; border-top: 1px solid var(--line); }
   .list .lhead:first-child { border-top: 0; }
-  .toolbar { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 18px 0 10px; }
   .toolbar input[type=search] { flex: 1; max-width: 420px; font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--text); }
   /* Not overflow: hidden, which would clip a row's ⋯ menu: the first and last rows round their own corners. */
   .list { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
@@ -196,18 +196,35 @@
   .gapbar input[type=month] { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
   .attention .lhead { color: var(--bad); }
   /* Receipts */
+  .receipts-title { font-size: var(--fs-title); margin: 0 0 14px; }
   .rbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
   .rbar select, .rbar input[type=search] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
   .rbar select, .gapbar select { width: auto; }
-  .rbar input[type=search] { width: auto; min-width: 220px; flex: 1; max-width: 360px; }
-  .rbar .push { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
-  .rtotals { display: flex; gap: 6px 22px; flex-wrap: wrap; margin: 0 0 14px; }
-  .rtotals b { font-size: var(--fs-section); }
-  .rsource { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px; }
+  .rbar input[type=search] { width: auto; min-width: min(220px, 100%); flex: 1; max-width: 360px; }
+  .rbar .push { margin-left: auto; display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; }
+  .rtotals { display: flex; align-items: center; gap: 8px 24px; flex-wrap: wrap; margin: 0 0 14px; padding: 12px 16px;
+    border-radius: 8px; border-inline-start: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, var(--panel)); }
+  .rtotals .rnet { display: grid; gap: 2px; }
+  .rtotals .rnet b { font-size: 1.5rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .rtotals .rcounts { color: var(--muted); }
+  .rsource { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
+  .rsource.needs-attention { border-inline-start: 3px solid var(--warn); }
+  .rsource .rsource-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-inline-start: auto; }
+  .rsource button.primary { color: var(--panel); }
+  .rsource .more summary { font-size: var(--fs-small); }
+  .rstate { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: var(--fs-small); font-weight: 600; }
+  .rstate.pending { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
+  .rstate.refund { color: var(--receipt-refund); background: color-mix(in srgb, var(--receipt-refund) 12%, var(--panel)); }
+  :root { --receipt-refund: #146b61; }
+  @media (prefers-color-scheme: dark) { :root { --receipt-refund: #70d7c3; } }
+  .rstate.neutral { color: var(--text); background: var(--chip); }
+  .rstate.running { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
   .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
   .order .ohead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
   .order .num { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); }
-  .order .tot { margin-left: auto; font-weight: 600; }
+  .order .tot { margin-left: auto; font-weight: 700; font-size: var(--fs-section); font-variant-numeric: tabular-nums; }
+  .order .ropen { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
   .order table { border: 0; border-radius: 0; margin-top: 6px; background: none; }
   .order td, .order th { padding: 4px 10px 4px 0; font-size: var(--fs-small); }
   .order .amt { text-align: right; white-space: nowrap; }
@@ -805,36 +822,51 @@ async function renderReceipts() {
       ${sel("month", "Month", [["", "All months"], ...Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1)])])}
       ${accounts.length > 1 ? sel("account", "Account", [["", "All accounts"], ...accounts.map(a => [a.id, a.name])]) : ""}
       <input type="search" id="rcptSearch" placeholder="Search items, sellers, order numbers" aria-label="Search items, sellers and order numbers" value="${esc(rcpt.q)}" autocomplete="off">
-      <div class="push"><a class="button" href="/api/receipts/export.csv?${q}" download title="One row per item, with its share of tax, shipping, discounts and refunds">Export CSV</a></div>
+      <div class="push"><a class="button" href="/api/receipts/export.csv?${q}" download aria-describedby="receiptExportScope">Export CSV</a>
+        <span class="sub" id="receiptExportScope">Date and account filters only</span></div>
     </div>`;
 
   const year = +rcpt.year;
-  const sources = d.accounts.map(a => {
-    const busy = a.running ? "disabled" : "";
-    return `<div class="rsource"><b>${esc(a.name)}</b>
-      <button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">${a.running === "check" ? "Checking…" : "Check now"}</button>
-      ${year ? `<button ${busy} data-op="run:${a.id}" onclick="fill('${a.id}',${year},this)" title="Reads every order of ${year} from the site">${a.running === "fill" ? "Reading…" : `Read all ${year} orders`}</button>` : ""}
-      <a href="/accounts/${encodeURIComponent(a.id)}" data-nav class="small">Account</a>
-      ${a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}</div>`;
-  }).join("");
-
-  const sum = f => shown.reduce((n, o) => n + f(o), 0);
-  const itemCount = sum(o => o.items.length), refunded = sum(o => o.refunded);
-  const totals = `<div class="rtotals">
-      <span><b>${shown.length}</b> order${shown.length === 1 ? "" : "s"}</span>
-      <span><b>${itemCount}</b> item${itemCount === 1 ? "" : "s"}</span>
-      <span><b>${money(sum(o => o.total - o.refunded))}</b> after refunds</span>
-      ${refunded ? `<span class="muted">${money(refunded)} refunded</span>` : ""}
+  const sources = d.accounts.map(a => receiptSource(a, year)).join("");
+  const totals = `<div class="rtotals" role="status">
+      <span class="rnet"><span class="small">Total after refunds</span><b id="receiptNet"></b></span>
+      <span class="rcounts" id="receiptCounts"></span>
+      <span id="receiptRefund" hidden><span class="rstate refund"></span></span>
     </div>`;
   const period = `${rcpt.month ? monthName(+rcpt.month) + " " : ""}${year || "any year"}`;
   const list = shown.length ? shown.map(orderHtml).join("") + `<div class="empty" id="rcptNoMatch" hidden>No orders match your search.</div>`
-    : `<div class="empty">No orders for ${esc(period)}.${year && year < thisYear ? ` Choose <b>Read all ${year} orders</b> to read them from the site.` : ""}</div>`;
-  return sources + bar + totals + list;
+    : `<div class="empty">No orders for ${esc(period)}.${year && year < thisYear ? ` Under <b>More</b>, choose <b>Read all ${year} orders</b> to read them from the site.` : ""}</div>`;
+  return `<h2 class="receipts-title">Receipts</h2>` + sources + bar + totals + list;
+}
+
+function receiptSource(a, year) {
+  const signIn = ["needs-assist", "unknown", "expiring-soon"].includes(a.authStatus);
+  const attention = signIn || a.authStatus === "broken";
+  const waiting = ["assist", "fill-assist"].includes(a.running) || a.authStatus === "assisting";
+  const runLabel = waiting ? "Waiting for sign-in" : a.running === "fill" ? "Reading orders" : a.running ? "Checking" : "";
+  const attentionLabel = a.authStatus === "broken" ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon" : "Sign-in needed";
+  const id = esc(a.id);
+  const disabled = runLabel ? "disabled" : "";
+  return `<div class="rsource${attention && !runLabel ? " needs-attention" : ""}">
+      <b>${esc(a.name)}</b>
+      ${runLabel ? `<span class="rstate running">${runLabel}</span>`
+        : attention ? `<span class="rstate pending">${attentionLabel}</span>`
+        : a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}
+      <div class="rsource-actions">
+        <button class="${signIn && !runLabel ? "primary" : ""}" ${disabled} data-op="run:${id}"
+          onclick="run('${id}','${signIn ? "assist" : "check"}',this)">${signIn ? "Sign in" : "Check now"}</button>
+        <a href="/accounts/${encodeURIComponent(a.id)}" data-nav class="small">Account</a>
+        ${year ? `<details class="more"><summary aria-label="More actions for ${esc(a.name)}">More</summary>
+          <div class="menu"><button ${disabled} data-op="run:${id}" onclick="fill('${id}',${year},this)">Read all ${year} orders</button></div>
+        </details>` : ""}
+      </div>
+    </div>`;
 }
 
 function orderHtml(o) {
   const words = [o.orderNumber, o.card, o.job, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
-  const status = { open: ["s-expiring-soon", "not charged yet"], cancelled: ["muted", "cancelled"], refunded: ["muted", "refunded"] }[o.status];
+  const status = { open: ["pending", "Not charged yet"], cancelled: ["neutral", "Canceled"], refunded: ["refund", "Refunded"] }[o.status]
+    ?? (o.refunded ? ["refund", "Partial refund"] : null);
   const breakdown = i => [`${i.quantity} × ${money(i.unitPrice)}`, i.tax ? `tax ${money(i.tax)}` : "", i.shipping ? `shipping ${money(i.shipping)}` : "",
     i.discount ? `discount −${money(i.discount)}` : "", i.refunded ? `refunded −${money(i.refunded)}` : ""].filter(Boolean).join(", ");
   const items = o.items.length ? `<table>${o.items.map(i => `<tr>
@@ -845,14 +877,14 @@ function orderHtml(o) {
   const foot = [o.subtotal ? `Items ${money(o.subtotal)}` : "", o.shipping ? `shipping ${money(o.shipping)}` : "", o.discount ? `discounts −${money(o.discount)}` : "",
     o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
     (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
-  return `<div class="order" data-search="${esc(words)}">
+  return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${o.total}" data-refunded="${o.refunded}">
     <div class="ohead"><b>${day(o.date)}</b><span class="num">${esc(o.orderNumber)}</span>
-      ${status ? `<span class="pill ${status[0]}">${status[1]}</span>` : ""}
+      ${status ? `<span class="rstate ${status[0]}">${status[1]}</span>` : ""}
       ${o.card ? `<span class="sub">${esc(o.card)}</span>` : ""}
       ${o.job ? `<span class="pill" title="Job or PO name given at checkout">${esc(o.job)}</span>` : ""}
       ${o.backfilled ? `<span class="pill" title="Read when you asked for a year's orders">older</span>` : ""}
       <span class="tot">${money(o.total)}</span>
-      ${o.hasFile ? `<button class="linkbtn" onclick="openReceipt('${esc(o.id)}')">Open</button>` : ""}</div>
+      ${o.hasFile ? `<button class="linkbtn ropen" onclick="openReceipt('${esc(o.id)}')">Open PDF</button>` : ""}</div>
     ${items}
     ${foot ? `<div class="ofoot">${foot}</div>` : ""}
   </div>`;
@@ -860,14 +892,25 @@ function orderHtml(o) {
 
 function applyRcptSearch() {
   const q = rcpt.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  let any = false;
+  let orders = 0, items = 0, total = 0, refunded = 0;
   for (const el of document.querySelectorAll(".order[data-search]")) {
     const hit = q.every(w => el.dataset.search.includes(w));
     el.style.display = hit ? "" : "none";
-    any ||= hit;
+    if (hit) {
+      orders++;
+      items += Number(el.dataset.items);
+      total += Number(el.dataset.total);
+      refunded += Number(el.dataset.refunded);
+    }
   }
   const none = $("#rcptNoMatch");
-  if (none) none.hidden = !q.length || any;
+  if (none) none.hidden = !q.length || orders > 0;
+  $("#receiptCounts").textContent = `${orders} order${orders === 1 ? "" : "s"} · ${items} item${items === 1 ? "" : "s"}`;
+  $("#receiptNet").textContent = money(total - refunded);
+  const refund = $("#receiptRefund");
+  refund.hidden = !refunded;
+  refund.firstElementChild.textContent = refunded ? `${money(refunded)} refunded` : "";
+  $("#receiptExportScope").textContent = q.length ? "Search is excluded from export" : "Date and account filters only";
 }
 document.addEventListener("input", e => { if (e.target.id === "rcptSearch") { rcpt.q = e.target.value; applyRcptSearch(); } });
 
@@ -932,10 +975,12 @@ document.addEventListener("focusin", e => { if (e.target.id === "f-folder" || e.
 
 const TOKENS_HELP = `Tokens: <code>{year}</code> <code>{month}</code> <code>{date:yyyy-MM-dd}</code> <code>{statement}</code> (statement or invoice number) <code>{account}</code> <code>{kind}</code>. Use <code>/</code> between folder levels.`;
 let settingsData = null, editingId = null, editingRoot = false, settingsFilter = "";
+const selectedAccountIds = new Set();
 
 async function renderSettings() {
   settingsData = await api("/settings");
   editingRoot = false;
+  selectedAccountIds.clear();
   const d = settingsData;
   return `<nav class="settings-links" aria-label="Settings sections">
       <a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
@@ -946,7 +991,14 @@ async function renderSettings() {
       <div class="toolbar">
         <input type="search" id="acctFilter" placeholder="Filter by account, group, tag, site or folder" value="${esc(settingsFilter)}" aria-label="Filter accounts">
         <span class="muted" id="acctCount"></span>
+        <button id="renameGroup" onclick="openGroupEditor(this, 'rename')" ${d.notifications.groups.length ? "" : "disabled"}>Rename group</button>
         <button class="primary" style="margin-left:auto" data-op="load:sites" onclick="addAccount(this)">Add account</button>
+      </div>
+      <div class="toolbar" aria-label="Account selection">
+        <label class="check"><input type="checkbox" id="selectVisibleAccounts"> Select visible accounts</label>
+        <span id="selectedAccountsCount" class="muted small" role="status"></span>
+        <button id="moveAccounts" onclick="openGroupEditor(this, 'move')" disabled>Move to group</button>
+        <button id="clearAccountSelection" onclick="clearAccountSelection()" hidden>Clear selection</button>
       </div>
       <div class="list" id="acctList">${listHtml()}</div>
     </section>
@@ -1012,7 +1064,8 @@ function listHtml() {
 }
 
 function rowHtml(a) {
-  return `<div class="lmain"><b><a href="/accounts/${encodeURIComponent(a.id)}" data-nav>${esc(a.name)}</a></b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
+  return `<input type="checkbox" data-select-account="${esc(a.id)}" aria-label="Select ${esc(a.name)}" ${selectedAccountIds.has(a.id) ? "checked" : ""}>
+    <div class="lmain"><b><a href="/accounts/${encodeURIComponent(a.id)}" data-nav>${esc(a.name)}</a></b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
       ${(a.sharesSignInWith || []).length ? `<span class="muted small"> · same sign-in as ${esc(a.sharesSignInWith.join(", "))}</span>` : ""}
       <div class="path" title="${esc(a.example)}">${esc(a.relative)}</div></div>
     <button onclick="editInDrawer('${esc(a.id)}',this)">Edit</button>`;
@@ -1188,23 +1241,28 @@ async function editInDrawer(id, btn) {
 }
 
 function showEditor(trigger, account) {
-  drawerTrigger = trigger;
   editingId = account?.id ?? NEW;
   folderParent = null;
-  drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">${account ? "Edit " + esc(account.name) : "Add account"}</h2>
-      <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
-    <div class="dbody"><fieldset class="editor-fields">${editorHtml(account)}</fieldset></div>
-    <div class="dfoot"><div class="rowbtns">
-      <button id="editor-save" class="primary" data-op="${account ? "save:account:" + esc(account.id) : "add-account"}"
-        onclick="${account ? "saveAccount(this)" : "saveNewAccount(this)"}">${account ? "Save" : "Add account"}</button>
-      <button onclick="cancelEdit()">Cancel</button>
-      <span class="msg" role="status"></span>
-    </div></div>
-    <datalist id="folderSuggest"></datalist>
+  const lists = `<datalist id="folderSuggest"></datalist>
     <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}"></option>`).join("")}</datalist>`;
-  drawer.showModal();
+  mountDrawer(trigger, account ? "Edit " + account.name : "Add account", editorHtml(account),
+    account ? "Save" : "Add account", account ? "save:account:" + account.id : "add-account",
+    account ? "saveAccount(this)" : "saveNewAccount(this)", lists);
   (account ? $("#f-group") : $("#n-site")).focus();
   suggestFolders($("#f-folder").value);
+}
+
+function mountDrawer(trigger, title, fields, label, operation, action, extras = "") {
+  drawerTrigger = trigger;
+  drawer.innerHTML = `<div class="dhead"><h2 id="drawerTitle">${esc(title)}</h2>
+      <button class="x" onclick="cancelEdit()" aria-label="Close">×</button></div>
+    <div class="dbody"><fieldset class="editor-fields">${fields}</fieldset></div>
+    <div class="dfoot"><div class="rowbtns">
+      <button id="editor-save" class="primary" data-op="${esc(operation)}" onclick="${action}">${esc(label)}</button>
+      <button onclick="cancelEdit()">Cancel</button>
+      <span class="msg" role="status"></span>
+    </div></div>${extras}`;
+  drawer.showModal();
 }
 let drawerTrigger = null;
 /** Closes the drawer and puts focus back where it was opened from (its menu, if the menu item is hidden now). */
@@ -1229,6 +1287,102 @@ drawer.addEventListener("keydown", e => {
 });
 
 function setMsg(container, html) { const m = container.querySelector(".msg"); if (m) m.innerHTML = html; }
+
+function notificationDraftDirty() {
+  return [...document.querySelectorAll("#notifyCard input[data-original]")].some(changed);
+}
+
+function openGroupEditor(btn, mode) {
+  if (["save:root", "save:notifications"].some(op => pending.has(op)))
+    return toast("Wait for Settings to finish saving.", "warn");
+  const rename = mode === "rename";
+  if (rename && notificationDraftDirty())
+    return toast("Save your notification edits before renaming a group.", "warn");
+  const groups = settingsData.notifications.groups;
+  const count = selectedAccountIds.size;
+  const hiddenCount = count - visibleAccountBoxes().filter(box => selectedAccountIds.has(box.dataset.selectAccount)).length;
+  const options = groups.map(g => `<option value="group:${esc(g.name)}">${esc(g.name)}</option>`).join("");
+  const title = rename ? "Rename group" : "Move accounts to group";
+  const fields = `<section class="editor-section">
+    ${rename ? "" : `<p>Moving ${count} selected account${count === 1 ? "" : "s"}${hiddenCount ? ` (${hiddenCount} hidden by the filter)` : ""}.</p>`}
+    <label for="groupChoice">${rename ? "Group" : "Destination group"}</label>
+    <select id="groupChoice" data-original="">
+      <option value="">Choose a group</option>${options}
+      ${rename ? "" : '<option value="new">New group…</option><option value="ungrouped">Ungrouped</option>'}
+    </select>
+    <div id="groupNameField" ${rename ? "" : "hidden"}><label for="groupName">New group name</label>
+      <input type="text" id="groupName" data-original="" autocomplete="off">
+    </div>
+    <p id="groupRouting" class="hint" role="status"></p>
+  </section>`;
+  mountDrawer(btn, title, fields, rename ? "Rename group" : "Move accounts", "save:groups", `saveGroupChange(this, '${mode}')`);
+  const update = () => updateGroupEditor(rename);
+  $("#groupChoice").addEventListener("change", update);
+  $("#groupName").addEventListener("input", update);
+  update();
+  $("#groupChoice").focus();
+}
+
+function groupEditorValues() {
+  const choice = $("#groupChoice").value;
+  const name = $("#groupName").value.trim();
+  return { choice, name, existing: choice.startsWith("group:") ? choice.slice(6) : "" };
+}
+
+function groupMoveDestination(values) {
+  if (values.choice === "ungrouped") return "";
+  if (values.existing) return values.existing;
+  if (values.choice !== "new" || !values.name) return undefined;
+  return settingsData.notifications.groups.find(g => g.name.toLowerCase() === values.name.toLowerCase())?.name ?? values.name;
+}
+
+function groupEmailSummary(name) {
+  const n = settingsData.notifications;
+  const group = n.groups.find(g => g.name === name);
+  if (!n.enabled) return "Notifications are off.";
+  if (group?.enabled === false) return "Notifications are off for this group.";
+  if (!n.emailedLevels.length) return "Email is not configured for any notification type.";
+  const email = group?.email.length ? group.email : n.defaultEmailRecipients;
+  if (!email?.length) return "No email recipients are configured for this destination.";
+  return `Email recipients: ${email.join(", ")}${group?.email.length ? "" : " (channel defaults)"}.`;
+}
+
+function updateGroupEditor(rename) {
+  const values = groupEditorValues();
+  $("#groupNameField").hidden = !rename && values.choice !== "new";
+  const destination = rename ? values.existing : groupMoveDestination(values);
+  const hint = $("#groupRouting");
+  if (rename) {
+    $("#editor-save").disabled = !values.existing || !values.name || values.name === values.existing;
+    hint.textContent = values.existing ? `All member accounts will use the new group name. Notification settings carry over. ${groupEmailSummary(values.existing)}` : "";
+  } else {
+    $("#editor-save").disabled = destination === undefined;
+    const muted = settingsData.accounts.filter(a => selectedAccountIds.has(a.id) && a.notify === false).length;
+    hint.textContent = destination === undefined ? "" : groupEmailSummary(destination)
+      + (muted ? ` ${muted} selected account${muted === 1 ? " has" : "s have"} notifications turned off and will stay muted.` : "");
+  }
+}
+
+async function saveGroupChange(btn, mode) {
+  if (busy(btn)) return;
+  const values = groupEditorValues();
+  const rename = mode === "rename";
+  const group = groupMoveDestination(values);
+  const count = selectedAccountIds.size;
+  const change = rename ? { renameGroup: { from: values.existing, to: values.name } }
+    : { accounts: [...selectedAccountIds].map(id => ({ id, group })) };
+  const fields = drawer.querySelector(".editor-fields");
+  const error = await working(btn, "Saving…", async () => {
+    fields.disabled = true;
+    try { return await postSettings(change); }
+    finally { fields.disabled = false; }
+  });
+  if (error) return setMsg(drawer, `<span class="s-broken">${esc(error)}</span>`);
+  if (!rename) selectedAccountIds.clear();
+  refreshSettingsList();
+  toast(rename ? `Renamed “${values.existing}” to “${values.name}”.`
+    : `Moved ${count} account${count === 1 ? "" : "s"} to ${group ? `“${group}”` : "Ungrouped"}.`);
+}
 
 async function postSettings(body) {
   try {
@@ -1265,10 +1419,11 @@ function refreshSettingsList(id) {
   const scroll = window.scrollY;
   $("#acctList").innerHTML = listHtml();
   const notifications = $("#notifyCard");
-  if (![...notifications.querySelectorAll("input[data-original]")].some(changed)) {
+  if (!notificationDraftDirty()) {
     notifications.innerHTML = notifyHtml();
     notifications.classList.toggle("off", !settingsData.notifications.enabled);
   }
+  $("#renameGroup").disabled = !settingsData.notifications.groups.length;
   applyFilter();
   const row = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
   if (row && !row.hidden && row.style.display !== "none") {
@@ -1347,7 +1502,49 @@ function applyFilter() {
     head.style.display = rows.some(r => r.dataset.inGroup === head.dataset.group && r.style.display !== "none") ? "" : "none";
   const c = $("#acctCount");
   if (c) c.textContent = q ? `${shown} of ${rows.length} accounts` : `${rows.length} account${rows.length === 1 ? "" : "s"}`;
+  syncAccountSelection();
 }
+
+function visibleAccountBoxes() {
+  return [...document.querySelectorAll("#acctList [data-select-account]")]
+    .filter(box => box.closest("[data-account]").style.display !== "none");
+}
+
+function syncAccountSelection() {
+  const toggle = $("#selectVisibleAccounts");
+  if (!toggle) return;
+  const visible = visibleAccountBoxes();
+  const checked = visible.filter(box => selectedAccountIds.has(box.dataset.selectAccount)).length;
+  const count = selectedAccountIds.size;
+  toggle.disabled = !visible.length;
+  toggle.checked = visible.length > 0 && checked === visible.length;
+  toggle.indeterminate = checked > 0 && checked < visible.length;
+  $("#selectedAccountsCount").textContent = `${count} selected${count > checked ? ` (${count - checked} hidden by filter)` : ""}`;
+  $("#moveAccounts").disabled = !count;
+  $("#clearAccountSelection").hidden = !count;
+}
+
+function clearAccountSelection() {
+  selectedAccountIds.clear();
+  document.querySelectorAll("#acctList [data-select-account]").forEach(box => box.checked = false);
+  syncAccountSelection();
+  $("#acctFilter").focus();
+}
+
+document.addEventListener("change", e => {
+  const box = e.target;
+  if (box.id === "selectVisibleAccounts") {
+    for (const row of visibleAccountBoxes()) {
+      row.checked = box.checked;
+      if (row.checked) selectedAccountIds.add(row.dataset.selectAccount);
+      else selectedAccountIds.delete(row.dataset.selectAccount);
+    }
+  } else if (box.matches("#acctList [data-select-account]")) {
+    if (box.checked) selectedAccountIds.add(box.dataset.selectAccount);
+    else selectedAccountIds.delete(box.dataset.selectAccount);
+  } else return;
+  syncAccountSelection();
+});
 
 let previewTimer, folderTimer, folderParent = null;
 function destinationValues() {

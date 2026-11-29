@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using YamlDotNet.RepresentationModel;
 
 namespace StatementDownloader.Core;
 
@@ -57,6 +58,23 @@ public static class ConfigEditor
             if (!enabled) block.Add("    enabled: false");
         }
         return SetNotificationsEntry(yaml, "groups", block.Count == 0 ? null : ["", .. block], atTop: false);
+    }
+
+    /// <summary>Renames just the notification group key, keeping its values and comments.</summary>
+    public static string RenameNotificationGroup(string yaml, string oldName, string newName)
+    {
+        var stream = new YamlStream();
+        stream.Load(new StringReader(yaml));
+        if (stream.Documents[0].RootNode is not YamlMappingNode root
+            || !root.Children.TryGetValue(new YamlScalarNode("notifications"), out var notifications)
+            || notifications is not YamlMappingNode notificationMap
+            || !notificationMap.Children.TryGetValue(new YamlScalarNode("groups"), out var groups)
+            || groups is not YamlMappingNode groupMap)
+            return yaml;
+
+        var key = groupMap.Children.Keys.OfType<YamlScalarNode>()
+            .FirstOrDefault(k => string.Equals(k.Value?.Trim(), oldName, StringComparison.OrdinalIgnoreCase));
+        return key is null ? yaml : yaml[..(int)key.Start.Index] + Quote(newName) + yaml[(int)key.End.Index..];
     }
 
     /// <summary>

@@ -130,20 +130,23 @@ public static class WebUi
         {
             var names = s.Config.Accounts.ToDictionary(a => a.Id, a => a.DisplayName);
             var orders = await s.Receipts.GetAsync(null, ct);
+            var accounts = await Task.WhenAll(s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt)
+                .Select(async a =>
+                {
+                    var auth = await s.Auth.GetAsync(a.Id, ct);
+                    runs.LastReports.TryGetValue(a.Id, out var last);
+                    return new
+                    {
+                        a.Id, name = a.DisplayName, kind = a.KindWord,
+                        authStatus = auth.Status,
+                        running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null,
+                        lastRun = last.Report?.Summary,
+                        lastRunId = last.Report is null ? (Guid?)null : last.Id,
+                    };
+                }));
             return Results.Ok(new
             {
-                accounts = s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt)
-                    .Select(a =>
-                    {
-                        runs.LastReports.TryGetValue(a.Id, out var last);
-                        return new
-                        {
-                            a.Id, name = a.DisplayName, kind = a.KindWord,
-                            running = runs.Running.TryGetValue(a.Id, out var r) ? r.Kind : null,
-                            lastRun = last.Report?.Summary,
-                            lastRunId = last.Report is null ? (Guid?)null : last.Id,
-                        };
-                    }),
+                accounts,
                 orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o => new
                 {
                     o.Id, o.AccountId, account = names.GetValueOrDefault(o.AccountId, o.AccountId), o.OrderNumber, date = o.OrderDate,

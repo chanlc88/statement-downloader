@@ -8,7 +8,8 @@ namespace StatementDownloader.App;
 /// <summary>A change the person (or an agent) asked for that can't be made; the message says why.</summary>
 public sealed class SettingsProblem(string message) : Exception(message);
 
-public sealed record SettingsChange(string? DocumentsRoot, List<AccountLocationChange>? Accounts, NotificationsChange? Notifications = null);
+public sealed record SettingsChange(string? DocumentsRoot, List<AccountLocationChange>? Accounts, NotificationsChange? Notifications = null, GroupRename? RenameGroup = null);
+public sealed record GroupRename(string? From, string? To);
 public sealed record NotificationsChange(bool? Enabled, List<GroupNotificationsChange>? Groups);
 public sealed record GroupNotificationsChange(string Name, List<string>? Email, bool? Enabled);
 public sealed record NewAccount(string? Name, string? Site, string? Group, List<string>? Tags, Dictionary<string, string>? Options, string? Credential, string? Folder, string? FileName);
@@ -98,6 +99,12 @@ public static class SettingsService
         {
             var path = s.Paths.ConfigFile;
             var yaml = await File.ReadAllTextAsync(path, ct);
+            if (change.RenameGroup is { } rename)
+            {
+                if (change.DocumentsRoot is not null || change.Accounts is not null || change.Notifications is not null)
+                    throw new SettingsProblem("Rename a group separately from other settings changes.");
+                yaml = RenameGroup(yaml, rename);
+            }
             var root = change.DocumentsRoot?.Trim();
             if (root is not null)
             {
@@ -151,6 +158,24 @@ public static class SettingsService
         return await ViewAsync(s, ct);
     }
 
+    private static string RenameGroup(string yaml, GroupRename rename)
+    {
+        var from = rename.From?.Trim();
+        var to = rename.To?.Trim();
+        if (string.IsNullOrEmpty(from) || string.IsNullOrEmpty(to))
+            throw new SettingsProblem("Both group names are required.");
+
+        var config = Check(yaml);
+        var names = config.Accounts.Select(a => a.Group).Concat(config.Notifications.Groups.Keys).OfType<string>();
+        var comparer = StringComparer.OrdinalIgnoreCase;
+        if (!names.Contains(from, comparer)) throw new SettingsProblem($"No group named '{from}'.");
+        if (names.Any(name => comparer.Equals(name, to) && !comparer.Equals(name, from)))
+            throw new SettingsProblem($"A group named '{to}' already exists. Use Move to group to move its accounts.");
+        foreach (var account in config.Accounts.Where(a => comparer.Equals(a.Group, from)))
+            yaml = ConfigEditor.SetAccountGroup(yaml, account.Id, to);
+        return ConfigEditor.RenameNotificationGroup(yaml, from, to);
+    }
+
     /// <summary>Addresses from a list whose items may themselves be comma, semicolon or space separated.</summary>
     public static List<string> SplitAddresses(IEnumerable<string> items) =>
         items.SelectMany(e => e.Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -185,7 +210,7 @@ public static class SettingsService
             configFile = s.Paths.ConfigFile,
             documentsRoot = s.Config.DocumentsRoot,
             documentsRootExists = Directory.Exists(s.Config.DocumentsRoot),
-            groups = s.Config.Accounts.Select(a => a.Group).OfType<string>().Where(g => g.Length > 0).Distinct().Order(StringComparer.OrdinalIgnoreCase),
+            groups = s.Config.Accounts.Select(a => a.Group).OfType<string>().Where(g => g.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase),
             tags = s.Config.Accounts.SelectMany(a => a.Tags).Distinct().Order(StringComparer.OrdinalIgnoreCase),
             accounts,
             notifications = NotificationsView(s),
@@ -198,6 +223,7 @@ public static class SettingsService
         var n = s.Config.Notifications;
         var emailChannels = n.Channels.Where(c => c.GetValueOrDefault("type") == "email").ToList();
         var emailNames = emailChannels.Select(c => c.GetValueOrDefault("name") ?? "email").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var routedChannels = n.Routes.Values.SelectMany(x => x).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var levels = new[] { ("actionNeeded", "action needed"), ("headsUp", "heads-ups"), ("info", "info (new documents, approvals waiting)") };
         var groupNames = s.Config.Accounts.Select(a => a.Group).OfType<string>().Concat(n.Groups.Keys)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase);
@@ -209,6 +235,9 @@ public static class SettingsService
             // Which levels go by email at all (routes), so the page can say what recipients will get.
             emailedLevels = levels.Where(l => n.Routes.GetValueOrDefault(l.Item1)?.Any(emailNames.Contains) == true).Select(l => l.Item2),
             defaultTo = emailChannels.Select(c => c.GetValueOrDefault("to")).OfType<string>().FirstOrDefault(),
+            defaultEmailRecipients = SplitAddresses(emailChannels
+                .Where(c => routedChannels.Contains(c.GetValueOrDefault("name") ?? "email"))
+                .Select(c => c.GetValueOrDefault("to")).OfType<string>()),
             groups = groupNames.Select(g => new
             {
                 name = g,
