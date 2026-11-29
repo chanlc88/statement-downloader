@@ -128,9 +128,18 @@ public static class WebUi
         // Receipts: every order with its items (a few hundred a year, so the page filters them itself).
         api.MapGet("/receipts", async (AppServices s, RunTracker runs, CancellationToken ct) =>
         {
-            var names = s.Config.Accounts.ToDictionary(a => a.Id, a => a.DisplayName);
+            var receiptAccounts = s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt).ToList();
+            var siteCounts = receiptAccounts.GroupBy(a => a.Site).ToDictionary(g => g.Key, g => g.Count());
+            var sources = receiptAccounts.ToDictionary(a => a.Id, a => new
+            {
+                a.DisplayName,
+                Retailer = s.Sites.GetValueOrDefault(a.Site)?.DisplayName
+                    .Replace(" (order receipts)", "", StringComparison.Ordinal)
+                    .Replace(" (receipts)", "", StringComparison.Ordinal),
+                ShowAccount = siteCounts[a.Site] > 1,
+            });
             var orders = await s.Receipts.GetAsync(null, ct);
-            var accounts = await Task.WhenAll(s.Config.Accounts.Where(a => a.Kind == DocumentKind.Receipt)
+            var accounts = await Task.WhenAll(receiptAccounts
                 .Select(async a =>
                 {
                     var auth = await s.Auth.GetAsync(a.Id, ct);
@@ -147,12 +156,18 @@ public static class WebUi
             return Results.Ok(new
             {
                 accounts,
-                orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o => new
+                orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o =>
                 {
-                    o.Id, o.AccountId, account = names.GetValueOrDefault(o.AccountId, o.AccountId), o.OrderNumber, date = o.OrderDate,
-                    o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds, o.DetailsPending,
-                    hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
-                    items = o.Items.Select(i => new { i.Id, i.Title, i.Seller, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount, i.State }),
+                    var source = sources.GetValueOrDefault(o.AccountId);
+                    return new
+                    {
+                        o.Id, o.AccountId, account = source?.DisplayName ?? o.AccountId,
+                        retailer = source?.Retailer, showAccount = source?.ShowAccount ?? false,
+                        o.OrderNumber, date = o.OrderDate,
+                        o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds, o.DetailsPending,
+                        hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
+                        items = o.Items.Select(i => new { i.Id, i.Title, i.Seller, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount, i.State }),
+                    };
                 }),
             });
         });

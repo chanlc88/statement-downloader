@@ -222,6 +222,7 @@
   .rstate.running { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
   .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
   .order .ohead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+  .order .retailer { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
   .order .num { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); }
   .order .tot { margin-left: auto; font-weight: 700; font-size: var(--fs-section); font-variant-numeric: tabular-nums; }
   .order .ropen { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
@@ -821,7 +822,7 @@ async function renderReceipts() {
       ${sel("year", "Year", [...years.map(y => [y, y]), [0, "All years"]])}
       ${sel("month", "Month", [["", "All months"], ...Array.from({ length: 12 }, (_, i) => [i + 1, monthName(i + 1)])])}
       ${accounts.length > 1 ? sel("account", "Account", [["", "All accounts"], ...accounts.map(a => [a.id, a.name])]) : ""}
-      <input type="search" id="rcptSearch" placeholder="Search items, sellers, order numbers" aria-label="Search items, sellers and order numbers" value="${esc(rcpt.q)}" autocomplete="off">
+      <input type="search" id="rcptSearch" placeholder="Search items, retailers, or orders" aria-label="Search items, retailers, sellers, accounts, and order numbers" value="${esc(rcpt.q)}" autocomplete="off">
       <div class="push"><a class="button" href="/api/receipts/export.csv?${q}" download aria-describedby="receiptExportScope">Export CSV</a>
         <span class="sub" id="receiptExportScope">Date and account filters only</span></div>
     </div>`;
@@ -868,7 +869,8 @@ function receiptSource(a, year, pendingDetails) {
 }
 
 function orderHtml(o) {
-  const words = [o.orderNumber, o.card, o.job, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
+  const source = o.retailer || `Account: ${o.account}`;
+  const words = [o.orderNumber, o.card, o.job, o.retailer, o.account, ...o.items.flatMap(i => [i.title, i.seller])].filter(Boolean).join(" ").toLowerCase();
   const status = { open: ["pending", "Not charged yet"], cancelled: ["neutral", "Canceled"], refunded: ["refund", "Refunded"] }[o.status]
     ?? (o.refunded ? ["refund", "Partial refund"] : null);
   const breakdown = i => [`${i.quantity} × ${money(i.unitPrice)}`, i.tax ? `tax ${money(i.tax)}` : "", i.shipping ? `shipping ${money(i.shipping)}` : "",
@@ -882,7 +884,8 @@ function orderHtml(o) {
     o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
     (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
   return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${o.total}" data-refunded="${o.refunded}">
-    <div class="ohead"><b>${day(o.date)}</b><span class="num">${esc(o.orderNumber)}</span>
+    <div class="ohead"><b>${day(o.date)}</b><span class="retailer">${esc(source)}</span><span class="num">${esc(o.orderNumber)}</span>
+      ${o.retailer && o.showAccount ? `<span class="sub">Account: ${esc(o.account)}</span>` : ""}
       ${status ? `<span class="rstate ${status[0]}">${status[1]}</span>` : ""}
       ${o.detailsPending ? '<span class="rstate pending">Details pending</span>' : ""}
       ${o.card ? `<span class="sub">${esc(o.card)}</span>` : ""}
