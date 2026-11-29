@@ -1,0 +1,81 @@
+# City of Roswell, Georgia — utility bills (sanitation, stormwater, water) from its Tyler
+# "Citizen Self Service" portal (selfservice.ci.roswell.ga.us).
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: roswell-utilities
+name: City of Roswell utilities (GA)
+kind: bill
+region: US-GA
+website: https://www.roswellgov.com/utilitybilling
+verified: 2026-11-29
+notes: >
+  Sign-in is Tyler's own (identity.tylerportico.com): username, then a choice of how to verify (Password is picked), then password. Bills are found by
+  account number and customer ID (both on the bill), so set siteOptions.account and
+  siteOptions.customer. Manage Bills shows the current bill and, under Show Past Bills, earlier ones;
+  each bill's PDF ("View bill image") is on its Bill Details page.
+
+options:
+  account: Account number, from the top of the bill.
+  customer: Customer ID, from the top of the bill.
+
+signIn:
+  url: https://selfservice.ci.roswell.ga.us/css/login.aspx
+  username: '#identifier'
+  next: "button[type=submit]"
+  # "Verify it's you with a security method: Email / Password"
+  choose: "button[data-se=authenticator-button][aria-label='Select Password.']"
+  password: "input[type=password]"
+  submit: "button[type=submit]"
+  signedIn: "a[id$='MemberBanner_LoginButton']:has-text('Log Out')"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://selfservice.ci.roswell.ga.us/css/citizens/UtilityBilling/Default.aspx
+    - fill: "input[id$='AccountNumberTextBox']"
+      value: '{account}'
+    - fill: "input[id$='CustomerIdTextBox']"
+      value: '{customer}'
+    - click: "input[type=submit][id$='FormLayoutItem7_ctl01_Button1']"   # Search
+    - click: "a[id$='AccountsGridView_ctl02_BillsLink']"                  # Manage Bills
+    - click: "a[href='viewpaybills.aspx?showpast=true']"                  # Show Past Bills
+  list:
+    # The current bill and the past bills are in two grids with different columns; in both, the
+    # first date in the row is the bill date and the first amount is the bill's charges.
+    rows: "table[id$='BillsGrid'] tr:has(a[id$='DetailsButton'])"
+    date: { selector: ':scope', pattern: '(\d{1,2}/\d{1,2}/\d{4})' }
+    amount: { selector: ':scope', pattern: '(\$[\d,]+\.\d{2})' }
+    details: "a[id$='DetailsButton']"
+    link:
+      # onclick="window.open('/css/DocumentViewer.ashx?id=…', …)" — returns the PDF.
+      selector: "a[id$='UBDocumentLink']"
+      attribute: onclick
+      pattern: 'window\.open\(''([^'']+)'''
+  download: fetch
+
+parse:
+  require: 'City of Roswell'
+  # Numbers run together in the text: "<bill date><bill number> <account> <pay by><customer ID>".
+  date: '(\d{2}/\d{2}/\d{4})\d{5,} \d{6,} \d{2}/\d{2}/\d{4}'
+  dateFormats: ['MM/dd/yyyy']
+  statementNumber: '\d{2}/\d{2}/\d{4}(\d{5,}) \d{6,} \d{2}/\d{2}/\d{4}'
+  accountNumber: '\d{2}/\d{2}/\d{4}\d{5,} (\d{6,}) \d{2}/\d{2}/\d{4}'
+  accountOption: account
+  # "<account> <customer ID> <pay by> <total due>"
+  amount: '\d{6,} \d{5,} \d{2}/\d{2}/\d{4} (-?[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        UTILITY BILL Customer Copy City of Roswell Utility Payments 38 Hill Street Roswell, GA DETACH AND
+        RETURN THE PORTION BELOW WITH YOUR PAYMENT 1 MAIN STA N OTHER 03/31/20271234567 12345678
+        04/20/2027123456 A N OTHER 1 MAIN ST ROSWELL, GA 30075 123456781234560000000000000000
+        12345678 123456 04/20/2027 31.00 1 MAIN ST 1234567 GARBAGE RESIDENTIAL $25.00 STORMWATER
+        UTILITY $6.00 $31.00 $31.00 $0.00 $31.00 $31.00
+      expect: { date: 2027-03-31, statementNumber: '1234567', amount: 31.00, accountNumber: '12345678' }
+    - text: 'City of Atlanta Water Bill Date 03/31/2027 Total Due 31.00'
+      expect: null
+  rows:
+    - cells: ['1234567 3/31/2027 4/20/2027 $31.00 Bill Details', '1234567 3/31/2027 4/20/2027 $31.00 Bill Details']
+      expect: { date: 2027-03-31, amount: 31.00, url: '' }

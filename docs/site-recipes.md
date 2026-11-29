@@ -117,6 +117,7 @@ quotes'` so backslashes need no escaping.
 | `url` | yes | `https://` page to open. Shows the sign-in form, or the signed-in page when the browser profile is remembered. |
 | `username`, `password`, `submit` | yes | The form fields and the button. |
 | `next` | | Button to click between username and password, for two-page sign-ins. |
+| `choose` | | With `next`: something to click when it shows instead of the password field, e.g. the Password option of a "verify with: Email / Password" choice. |
 | `signedIn` | yes | Something that exists only when signed in (a Log out link, the account menu). The app also treats a visible password field as "not signed in". |
 | `rememberCookies` | | Names of the cookies that keep you signed in, for the "remembered until" date. Default: all persistent cookies for the site. |
 | `yourBrowser` | | `true` for sites whose bot check refuses automated browsers even with you present ("I am human" boxes that won't accept a tick). The app opens a regular Chrome window (Edge when Chrome isn't installed) with its own profile; you pass the check and sign in, and the app connects to that window and does the rest. Implies `attended`. |
@@ -136,7 +137,7 @@ so a failing sign-in can't loop.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `steps` | none | Done in order after signing in to reach the list. Each step is one of `click: <selector>`, `follow: <selector>` (activate a link that's in the page but hidden in a collapsed menu, as the site's own menu would — for in-app links), `goto: <url, may be relative>`, `waitFor: <selector>` (if it doesn't appear, the page is refreshed up to three times and checked again), `select: <drop-down selector>` with `option: <choice>` (matched against each option's value and text, exactly, then as part of the text), with optional `frame: <iframe selector>`, `timeout` (default `30s`), `ifOption: <name>` (run only when the account sets that option) and `optional: true` (skip the step when its element doesn't turn up — e.g. click a panel's header only while it's collapsed). |
+| `steps` | none | Done in order after signing in to reach the list. Each step is one of `click: <selector>`, `follow: <selector>` (activate a link that's in the page but hidden in a collapsed menu, as the site's own menu would — for in-app links), `goto: <url, may be relative>`, `waitFor: <selector>` (if it doesn't appear, the page is refreshed up to three times and checked again), `select: <drop-down selector>` with `option: <choice>` (matched against each option's value and text, exactly, then as part of the text), `fill: <text field>` with `value: <text>` (type into a form field, e.g. a search asking for the account number: `value: '{account}'`), with optional `frame: <iframe selector>`, `timeout` (default `30s`), `ifOption: <name>` (run only when the account sets that option) and `optional: true` (skip the step when its element doesn't turn up — e.g. click a panel's header only while it's collapsed). |
 | `list.rows` | required | One element per document, usually `table tbody tr`. May use `{option}` placeholders, e.g. to keep one account's documents from a list that shows every account. |
 | `list.frame` | | The iframe the list is in. |
 | `list.wait` | `30s` | How long to wait for the first row. |
@@ -145,6 +146,7 @@ so a failing sign-in can't loop.
 | `list.link.selector` | the row | Element in the row that leads to the PDF. |
 | `list.link.attribute` | `href` | Attribute holding the URL. |
 | `list.link.pattern` | | Regex to pull the URL out of the attribute (e.g. from an `onclick`). |
+| `list.details` | | Element in the row that opens a separate details page holding the document's link: `link` is then looked up on that page, and the browser goes back to the list after each document. See [`sites/roswell-utilities.yaml`](../sites/roswell-utilities.yaml). |
 | `list.confirm` | | With `download: click`: an element on the page to click after the link, when the link opens a dialog (for example a file-type choice) whose button starts the download. |
 | `list.open` | | An element on the page to click when a row's link isn't visible — for a list shown in a picker that closes once a document is chosen, so it's opened again for the next one. |
 | `list.settle` | | With `list.confirm`: how long to wait between clicking the link and the confirm button, so the chosen document has loaded (e.g. `4s`). |

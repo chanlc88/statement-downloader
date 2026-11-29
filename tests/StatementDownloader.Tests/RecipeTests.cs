@@ -96,7 +96,7 @@ public class RecipeTests
         string? Text(FieldRecipe f, int i) => f.Column is null ? sample.Cells.ElementAtOrDefault(i) : RecipeRows.Cell(f, sample.Cells);
         var row = RecipeRows.Read(list, Text(list.Date, 0),
             list.Amount is { } a ? Text(a, 1) : null, sample.Link, recipe.Parse.DateFormats,
-            clickToDownload: recipe.Documents.Download is "click" or "popup");
+            clickToDownload: recipe.Documents.Download is "click" or "popup" || list.Details is not null);
         Assert.NotNull(row);
         Assert.Equal(DateOnly.Parse(sample.Expect.Date), row.Date);
         Assert.Equal(sample.Expect.Amount, row.Amount);
@@ -176,13 +176,14 @@ public class RecipeTests
             name: ""
             signIn: { url: "http://example.com", username: "#u", password: "#p", submit: "#s", signedIn: "#out", unattended: true }
             documents:
-              steps: [ { click: "#a", goto: "/b" } ]
+              steps: [ { click: "#a", goto: "/b" }, { fill: "#q" }, { fill: "#r", value: "{nope}" } ]
               list: { rows: "tr", date: { column: 0 }, link: { pattern: "no group" } }
               download: email
             parse: { date: "Date \\S+" }
             """;
         var ex = Assert.Throws<InvalidDataException>(() => RecipeLoader.Parse(yaml, "bad.yaml"));
-        foreach (var expected in new[] { "unattended needs signIn.attended or signIn.yourBrowser", "id is required", "name is required", "https://", "exactly one of click", "counts from 1", "link.pattern", "fetch, click or popup", "parse.date" })
+        foreach (var expected in new[] { "unattended needs signIn.attended or signIn.yourBrowser", "id is required", "name is required", "https://", "exactly one of click", "counts from 1", "link.pattern", "fetch, click or popup", "parse.date",
+                                         "fill needs a value", "uses {nope}" })
             Assert.Contains(expected, ex.Message);
     }
 

@@ -63,7 +63,19 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         if (S.Next is { } next && await page.Locator(next).First.IsVisibleAsync())
         {
             await page.Locator(next).First.ClickAsync();
-            await page.Locator(S.Password).First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 });
+            var password = page.Locator(S.Password).First;
+            if (S.Choose is { } choose)
+            {
+                // The site may ask how to verify before showing the password field.
+                var option = page.Locator(choose).First;
+                var until = DateTime.UtcNow.AddSeconds(20);
+                while (DateTime.UtcNow < until && !await Quietly(() => password.IsVisibleAsync()))
+                {
+                    if (await Quietly(() => option.IsVisibleAsync())) { await option.ClickAsync(); break; }
+                    await Task.Delay(250, ct);
+                }
+            }
+            await password.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 20_000 });
         }
         await page.Locator(S.Password).First.FillAsync(credential.Password);
         await page.Locator(S.Submit).First.ClickAsync();
@@ -168,6 +180,8 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
                 Select = RecipeOptions.Fill(step.Select, options, ctx.Account.Id),
                 Option = RecipeOptions.Fill(step.Option, options, ctx.Account.Id),
                 Frame = RecipeOptions.Fill(step.Frame, options, ctx.Account.Id),
+                Fill = RecipeOptions.Fill(step.Fill, options, ctx.Account.Id),
+                Value = RecipeOptions.Fill(step.Value, options, ctx.Account.Id),
                 Timeout = step.Timeout,
                 Optional = step.Optional,
             }, $"{label} {i}");
@@ -195,13 +209,14 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         catch (TimeoutException) { throw new SiteLayoutException($"The {recipe.Kind} list didn't appear (no '{rowsSelector}' after {list.Wait})."); }
         if (ctx.Capture && required) await SaveDiagnosticsAsync(page, ctx, "capture-list");
 
-        var byClick = d.Download is "click" or "popup";
+        // A link on a details page isn't in the row, so the row needs no URL either.
+        var byClick = d.Download is "click" or "popup" || list.Details is not null;
         var dates = new List<DateOnly>();
         var candidates = new List<(ListedDocument Doc, ILocator Row, ILocator LinkElement)>();
         foreach (var row in await rows.AllAsync())
         {
             var cells = list.Date.Column is not null || list.Amount?.Column is not null ? await row.Locator("td, th").AllInnerTextsAsync() : [];
-            var linkElement = list.Link.Selector is { } ls ? row.Locator(ls).First : row;
+            var linkElement = list.Details is { } det ? row.Locator(det).First : list.Link.Selector is { } ls ? row.Locator(ls).First : row;
             var listed = RecipeRows.Read(list,
                 await FieldTextAsync(row, list.Date, cells),
                 list.Amount is { } a ? await FieldTextAsync(row, a, cells) : null,
@@ -230,7 +245,22 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
                 await In(page, list.Frame, open).First.ClickAsync(new LocatorClickOptions { Timeout = 10_000 });
                 await linkElement.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 15_000 });
             }
-            var path = d.Download switch
+            string? path;
+            if (list.Details is not null)
+            {
+                // Open the row's details page, take the document from there, and go back to the list.
+                await linkElement.ClickAsync(new LocatorClickOptions { Timeout = 15_000 });
+                await SettleAsync(page);
+                try { path = await DownloadFromDetailsAsync(page, browser, ctx, name); }
+                finally
+                {
+                    await page.GoBackAsync(new PageGoBackOptions { WaitUntil = WaitUntilState.Load, Timeout = Ms(list.Wait) });
+                    await SettleAsync(page);
+                    try { await rows.First.WaitForAsync(new LocatorWaitForOptions { Timeout = Ms(list.Wait) }); }
+                    catch (TimeoutException) { throw new SiteLayoutException($"The {recipe.Kind} list didn't come back after a details page (no '{rowsSelector}')."); }
+                }
+            }
+            else path = d.Download switch
             {
                 "click" => await DownloadByClickAsync(page, linkElement, ctx.WorkDir, name, list.Confirm, list.Settle is { } st ? Durations.Parse(st) : null),
                 "popup" => await DownloadByPopupAsync(page, browser, linkElement, ctx.WorkDir, name, d.RequestHeaders),
@@ -276,11 +306,28 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         return new(dates, oldest);
     }
 
+    /// <summary>On a details page (<c>list.details</c>): finds the link and downloads it the recipe's way.</summary>
+    private async Task<string?> DownloadFromDetailsAsync(IPage page, IBrowserContext browser, SiteContext ctx, string name)
+    {
+        var d = recipe.Documents;
+        var link = d.List.Link;
+        var element = page.Locator(link.Selector ?? "a").First;
+        try { await element.WaitForAsync(new LocatorWaitForOptions { Timeout = Ms(d.List.Wait) }); }
+        catch (TimeoutException) { throw new SiteLayoutException($"The details page has no '{link.Selector}'."); }
+        switch (d.Download)
+        {
+            case "click": return await DownloadByClickAsync(page, element, ctx.WorkDir, name, d.List.Confirm, d.List.Settle is { } st ? Durations.Parse(st) : null);
+            case "popup": return await DownloadByPopupAsync(page, browser, element, ctx.WorkDir, name, d.RequestHeaders);
+        }
+        var url = RecipeRows.LinkUrl(link, await element.GetAttributeAsync(link.Attribute));
+        return url is null ? null : await DownloadPdfAsync(browser, new Uri(new Uri(page.Url), url).ToString(), ctx.WorkDir, name);
+    }
+
     private static async Task RunStepAsync(IPage page, StepRecipe step, string label)
     {
         var timeout = Ms(step.Timeout);
         var what = step.Click is { } c ? $"click {c}" : step.Follow is { } f ? $"follow {f}" : step.Goto is { } g ? $"go to {g}"
-            : step.Select is { } sel ? $"choose '{step.Option}' in {sel}" : $"wait for {step.WaitFor}";
+            : step.Select is { } sel ? $"choose '{step.Option}' in {sel}" : step.Fill is { } fl ? $"fill {fl}" : $"wait for {step.WaitFor}";
         try
         {
             if (step.Goto is { } url)
@@ -307,6 +354,8 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
                 await dropDown.SelectOptionAsync(new SelectOptionValue { Value = options[pick.Value][0] }, new LocatorSelectOptionOptions { Timeout = timeout });
                 await SettleAsync(page);
             }
+            else if (step.Fill is { } fill)
+                await In(page, step.Frame, fill).First.FillAsync(step.Value ?? "", new LocatorFillOptions { Timeout = timeout });
             else if (step.Follow is { } follow)
             {
                 // Present in the page but maybe hidden in a collapsed menu: send the click event directly.

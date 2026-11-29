@@ -62,6 +62,11 @@ public sealed class SignInRecipe
     public string Submit { get; set; } = "";
     /// <summary>Optional button between the username and password steps (two-page sign-in).</summary>
     public string? Next { get; set; }
+    /// <summary>
+    /// Optional choice to click when it shows instead of the password field after <see cref="Next"/>,
+    /// e.g. "verify with: Email / Password" — the Password option.
+    /// </summary>
+    public string? Choose { get; set; }
     /// <summary>Selector present only when signed in (a Log out link, the account menu…).</summary>
     public string SignedIn { get; set; } = "";
     /// <summary>Names of the cookies that hold the sign-in, for "remembered until". Default: all persistent cookies.</summary>
@@ -132,6 +137,10 @@ public sealed class StepRecipe
     /// then as part of the text). May use <c>{year}</c> in <see cref="DocumentsRecipe.Years"/>.
     /// </summary>
     public string? Option { get; set; }
+    /// <summary>A text field to type <see cref="Value"/> into (e.g. a search form asking for the account number).</summary>
+    public string? Fill { get; set; }
+    /// <summary>With <see cref="Fill"/>: the text, usually an option such as <c>{account}</c>.</summary>
+    public string? Value { get; set; }
     /// <summary>Selector of the iframe the step's element is in.</summary>
     public string? Frame { get; set; }
     /// <summary>Only run this step when the account sets this option.</summary>
@@ -157,6 +166,11 @@ public sealed class ListRecipe
     /// <c>xpath=following-sibling::tr[1]//a</c> to reach into that panel.
     /// </summary>
     public string? Expand { get; set; }
+    /// <summary>
+    /// Element in the row that opens a separate details page holding the link (the link selector is
+    /// then looked up on that page). After each document the browser goes back to the list.
+    /// </summary>
+    public string? Details { get; set; }
     /// <summary>
     /// With <c>download: click</c>: an element on the page to click after the link, when the link
     /// opens a dialog (e.g. choosing the file type) whose button starts the download.
@@ -409,13 +423,15 @@ public static class RecipeLoader
         {
             foreach (var (s, i) in steps.Select((s, i) => (s, i + 1)))
             {
-                var actions = new[] { s.Click, s.Follow, s.Goto, s.WaitFor, s.Select }.Count(x => !string.IsNullOrWhiteSpace(x));
-                if (actions != 1) e.Add($"{where}[{i}] needs exactly one of click, follow, goto, waitFor or select.");
+                var actions = new[] { s.Click, s.Follow, s.Goto, s.WaitFor, s.Select, s.Fill }.Count(x => !string.IsNullOrWhiteSpace(x));
+                if (actions != 1) e.Add($"{where}[{i}] needs exactly one of click, follow, goto, waitFor, select or fill.");
                 if (!string.IsNullOrWhiteSpace(s.Select) && string.IsNullOrWhiteSpace(s.Option)) e.Add($"{where}[{i}] select needs an option.");
                 if (string.IsNullOrWhiteSpace(s.Select) && s.Option is not null) e.Add($"{where}[{i}] option goes with select.");
+                if (!string.IsNullOrWhiteSpace(s.Fill) && s.Value is null) e.Add($"{where}[{i}] fill needs a value.");
+                if (string.IsNullOrWhiteSpace(s.Fill) && s.Value is not null) e.Add($"{where}[{i}] value goes with fill.");
                 Duration(s.Timeout, $"{where}[{i}].timeout");
                 if (s.IfOption is { } io && !r.Options.ContainsKey(io)) e.Add($"{where}[{i}].ifOption '{io}' isn't listed under options.");
-                foreach (var name in RecipeOptions.Names(s.Click, s.Follow, s.Goto, s.WaitFor, s.Select, s.Option, s.Frame))
+                foreach (var name in RecipeOptions.Names(s.Click, s.Follow, s.Goto, s.WaitFor, s.Select, s.Option, s.Frame, s.Fill, s.Value))
                     if (!r.Options.ContainsKey(name) && !(year && name == RecipeOptions.Year))
                         e.Add($"{where}[{i}] uses {{{name}}}, which isn't listed under options{(name == RecipeOptions.Year ? " ({year} works only in documents.years)" : "")}.");
             }

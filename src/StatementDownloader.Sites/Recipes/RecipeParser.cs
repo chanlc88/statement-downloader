@@ -52,13 +52,19 @@ public static class RecipeRows
         if (date is null) return null;
         if (clickToDownload)
             return new ListedDocument(date.Value, list.Amount is { } a0 ? ParseHelpers.Money(Narrow(amountText, a0.Pattern)) : null, linkAttribute?.Trim() ?? "");
-        if (string.IsNullOrWhiteSpace(linkAttribute)) return null;
-        var link = list.Link.Pattern is { } p
-            ? Regex.Match(linkAttribute, p) is { Success: true } m ? m.Groups[1].Value : null
-            : linkAttribute.Trim();
-        if (string.IsNullOrWhiteSpace(link) || link.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase)) return null;
+        if (LinkUrl(list.Link, linkAttribute) is not { } link) return null;
         var amount = list.Amount is { } a ? ParseHelpers.Money(Narrow(amountText, a.Pattern)) : null;
         return new ListedDocument(date.Value, amount, link);
+    }
+
+    /// <summary>The URL in a link's attribute, through the link's pattern when it has one; null when there's none.</summary>
+    public static string? LinkUrl(LinkRecipe link, string? attribute)
+    {
+        if (string.IsNullOrWhiteSpace(attribute)) return null;
+        var url = link.Pattern is { } p
+            ? Regex.Match(attribute, p) is { Success: true } m ? m.Groups[1].Value : null
+            : attribute.Trim();
+        return string.IsNullOrWhiteSpace(url) || url.StartsWith("javascript:", StringComparison.OrdinalIgnoreCase) ? null : url;
     }
 
     /// <summary>The text of a column field from a row's cells (1-based); null for selector fields.</summary>
