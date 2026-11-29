@@ -1579,11 +1579,19 @@ function rowHtml(a) {
 
 function editorHtml(a) {
   const fileName = a?.fileName || "{date:yyyy-MM-dd}-{account}.pdf";
+  const group = a?.group || "";
+  const groupOptions = (settingsData.groups || []).map(g =>
+    `<option value="group:${esc(g)}" ${g === group ? "selected" : ""}>${esc(g)}</option>`).join("");
   return `${a ? "" : siteFieldsHtml()}
     <section class="editor-section" aria-labelledby="editor-organization">
       <h3 id="editor-organization">Organization</h3>
       <div><label for="f-group">Group <span class="muted" style="font-weight:400">— the section it's listed under</span></label>
-        <input type="text" id="f-group" data-field="group" list="groupSuggest" value="${esc(a?.group || "")}" data-original="${esc(a?.group || "")}" placeholder="e.g. Maple Street Rentals" autocomplete="off"></div>
+        <select id="f-group" data-original="${group ? `group:${esc(group)}` : ""}">
+          <option value="">Ungrouped</option>${groupOptions}
+          <option value="new">New group…</option>
+        </select></div>
+      <div id="f-group-new-field" hidden><label for="f-group-new">New group name</label>
+        <input type="text" id="f-group-new" data-original="" autocomplete="off"></div>
       <div><label for="f-tags">Tags <span class="muted" style="font-weight:400">— comma-separated</span></label>
         <input type="text" id="f-tags" data-field="tags" value="${esc((a?.tags || []).join(", "))}" data-original="${esc((a?.tags || []).join(", "))}" placeholder="e.g. utility, gas" autocomplete="off">
         ${tagPicker(a?.tags || [])}</div>
@@ -1649,10 +1657,23 @@ function siteChosen() {
     `<div><label for="n-opt-${esc(k)}">${esc(k[0].toUpperCase() + k.slice(1))}</label><input type="text" id="n-opt-${esc(k)}" data-option="${esc(k)}" data-original="" autocomplete="off"><div class="hint">${esc(what)}</div></div>`).join("")}</div>` : "";
 }
 
+function accountGroupValue() {
+  const choice = $("#f-group").value;
+  if (choice !== "new") return choice.startsWith("group:") ? choice.slice(6) : "";
+  const name = $("#f-group-new");
+  const group = name.value.trim();
+  if (group) return group;
+  setMsg(drawer, '<span class="s-broken">Enter a new group name.</span>');
+  name.focus();
+  return null;
+}
+
 async function saveNewAccount(btn) {
   if (busy(btn)) return;
+  const group = accountGroupValue();
+  if (group === null) return;
   const options = Object.fromEntries([...drawer.querySelectorAll("[data-option]")].map(i => [i.dataset.option, i.value]));
-  const body = { name: $("#n-name").value, site: $("#n-site").value, group: $("#f-group").value, tags: editorTags(),
+  const body = { name: $("#n-name").value, site: $("#n-site").value, group, tags: editorTags(),
     options, credential: $("#n-cred").value, ...destinationValues() };
   const result = await saveWithPreview(btn, "Adding…", async () => {
     const added = await api("/settings/accounts", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -1749,12 +1770,19 @@ async function editInDrawer(id, btn) {
 function showEditor(trigger, account) {
   editingId = account?.id ?? NEW;
   folderParent = null;
-  const lists = `<datalist id="folderSuggest"></datalist>
-    <datalist id="groupSuggest">${(settingsData.groups || []).map(g => `<option value="${esc(g)}"></option>`).join("")}</datalist>`;
+  const lists = `<datalist id="folderSuggest"></datalist>`;
   mountDrawer(trigger, account ? "Edit " + account.name : "Add account", editorHtml(account),
     account ? "Save" : "Add account", account ? "save:account:" + account.id : "add-account",
     account ? "saveAccount(this)" : "saveNewAccount(this)", lists);
-  (account ? $("#f-group") : $("#n-site")).focus();
+  const group = $("#f-group");
+  group.addEventListener("change", () => {
+    const creating = group.value === "new";
+    $("#f-group-new-field").hidden = !creating;
+    const name = $("#f-group-new");
+    if (creating) name.focus();
+    else name.value = "";
+  });
+  (account ? group : $("#n-site")).focus();
   suggestFolders($("#f-folder").value);
 }
 
@@ -1907,8 +1935,10 @@ async function postSettings(body) {
 
 async function saveAccount(btn) {
   if (busy(btn)) return;
+  const group = accountGroupValue();
+  if (group === null) return;
   const id = editingId;
-  const account = { id, ...destinationValues(), group: $("#f-group").value, tags: editorTags(), notify: $("#f-notify").checked };
+  const account = { id, ...destinationValues(), group, tags: editorTags(), notify: $("#f-notify").checked };
   const saved = await saveWithPreview(btn, "Saving…", async () => {
     const error = await postSettings({ accounts: [account] });
     if (error) throw new Error(error);
