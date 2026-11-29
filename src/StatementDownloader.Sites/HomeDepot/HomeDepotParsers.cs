@@ -12,13 +12,14 @@ public sealed record HdRow(string Href, string Text);
 
 /// <summary>A purchase as the Purchase History table lists it (an online order's rows put together, see <see cref="HomeDepotParsers.Group"/>).</summary>
 /// <param name="Key">The number SD records it under: the receipt or order number.</param>
-/// <param name="Number">Home Depot's receipt or order number: "00009-22963" in a store, "WH12345678" online.</param>
+/// <param name="Number">Home Depot's receipt or order number: five digits, a hyphen and five digits in a store, or an alphanumeric number online.</param>
 /// <param name="Charges">An online order's charges (its positive rows); empty for a store receipt, paid at the till.</param>
 /// <param name="Refunds">An online order's returns and refunds (its negative rows).</param>
 public sealed record HdListed(string Key, string Number, DateOnly Date, decimal? Total, string? Job, string Href, string Signature)
 {
     public IReadOnlyList<Charge> Charges { get; init; } = [];
     public IReadOnlyList<Refund> Refunds { get; init; } = [];
+    public bool TotalsComplete { get; init; } = true;
     /// <summary>The Purchase History page the row is on. Its link only opens from that page (it counts rows from the page's top).</summary>
     public int Page { get; init; } = 1;
     public bool Online => !HomeDepotParsers.IsStoreReceipt(Number);
@@ -49,6 +50,18 @@ public static class HomeDepotParsers
 
     public static bool IsStoreReceipt(string number) => StoreReceipt.IsMatch(number);
 
+    public static Regex DetailsError { get; } = new(@"(?:Oops!+\s*)?Something went wrong\b", RegexOptions.IgnoreCase);
+
+    public static bool SameHistoryPurchase(string original, string current)
+    {
+        var expected = Query(original);
+        var actual = Query(current);
+        return expected.GetValueOrDefault("orderNumber") is { Length: > 0 } number && number != "undefined"
+            && expected.GetValueOrDefault("salesDate") is { Length: > 0 } date
+            && actual.GetValueOrDefault("orderNumber") == number && actual.GetValueOrDefault("salesDate") == date
+            && expected.GetValueOrDefault("transactionType") == actual.GetValueOrDefault("transactionType");
+    }
+
     /// <summary>
     /// Puts an online order's rows together. Purchase History lists an online order once for each
     /// money movement (the order, each return, a later charge), and each row opens the same order:
@@ -60,15 +73,16 @@ public static class HomeDepotParsers
         var result = new List<HdListed>();
         foreach (var g in rows.GroupBy(r => r.Online ? r.Number : r.Number + "|" + r.Date.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + "|" + r.Total))
         {
-            var list = g.OrderBy(r => r.Date).ToList();
+            var list = g.OrderBy(r => r.Date).ThenBy(r => r.Total).ToList();
             if (!list[0].Online) { result.Add(list[0]); continue; }
             // Its details open from a page-1 row (older pages' rows don't open in every session).
             var first = list.OrderBy(r => r.Page).ThenBy(r => r.Total >= 0 ? 0 : 1).ThenBy(r => r.Date).First();
-            var basis = string.Join(";", list.Select(r => $"{r.Date:yyyyMMdd}:{r.Total}"));
+            var basis = string.Join(";", list.Select(r => FormattableString.Invariant($"{r.Date:yyyyMMdd}:{r.Total}")));
             result.Add(first with
             {
                 Date = list[0].Date,
                 Job = list.Select(r => r.Job).FirstOrDefault(j => j is not null),
+                TotalsComplete = list.All(r => r.Total is not null),
                 Signature = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(basis)))[..16],
                 Charges = [.. list.Where(r => r.Total > 0).Select(r => new Charge(r.Date, r.Total!.Value))],
                 Refunds = [.. list.Where(r => r.Total < 0).Select(r => new Refund(r.Date, -r.Total!.Value))],
@@ -91,8 +105,22 @@ public static class HomeDepotParsers
         var amounts = Regex.Matches(row.Text, @"-?\$\s?-?[\d,]+\.\d{2}");
         decimal? total = amounts.Count > 0 ? AmazonParsers.ParseMoney(amounts[^1].Value) : null;
         var job = CleanJob(q.GetValueOrDefault("POJobName"));
-        var signature = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{total}|{q.GetValueOrDefault("transactionType")}")))[..16];
+        var signature = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{total}|{q.GetValueOrDefault("transactionType")}"))))[..16];
         return new(number, number, date.Value, total, job, row.Href, signature);
+    }
+
+    /// <summary>The facts available without opening Order Details. Online totals are gross of refunds.</summary>
+    public static FoundOrder? FromHistory(HdListed listed)
+    {
+        if (listed.Total is not { } total || !listed.TotalsComplete) return null;
+        return new FoundOrder
+        {
+            OrderNumber = listed.Key, OrderDate = listed.Date, Job = listed.Job,
+            Total = listed.Online ? listed.Charges.Sum(c => c.Amount) : total,
+            Charges = listed.Charges, Refunds = listed.Refunds,
+            Charged = !listed.Online || listed.Charges.Count > 0,
+            ListSignature = listed.Signature, DetailsPending = true,
+        };
     }
 
     /// <summary>

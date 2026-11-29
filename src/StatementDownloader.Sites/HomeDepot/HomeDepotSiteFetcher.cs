@@ -79,26 +79,34 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         if (listed.Count == 0 && !await page.Locator("[data-testid=purchase-history-page-layout-header]").First.IsVisibleAsync())
             throw new SiteLayoutException("The Purchase History page didn't show any purchases or its usual heading.");
 
-        // A backfill reads the year asked for. A check reads what's new or changed on page 1, where new
-        // purchases appear: Order Details for purchases further back don't open in every session
-        // (Home Depot shows its error page), so they're only tried when asked for.
-        bool Wanted(HdListed l) => ctx.Backfill is { Count: > 0 } ranges
-            ? ranges.Any(r => r.Contains(l.Date)) && (!known.TryGetValue(l.Key, out var k) || Receipts.NeedsReread(k, l.Signature, today, now))
-            : l.Page == 1 && (!known.TryGetValue(l.Key, out var k2) || Receipts.NeedsReread(k2, l.Signature, today, now));
-        var wanted = HomeDepotParsers.Group(listed).Where(Wanted).ToList();
+        bool Wanted(HdListed l) => (ctx.Backfill is not { Count: > 0 } ranges || ranges.Any(r => r.Contains(l.Date)))
+            && (!known.TryGetValue(l.Key, out var k) || Receipts.NeedsReread(k, l.Signature, today, now,
+                retryPendingDetails: ctx.Interactive, watchForUpdates: l.Online));
+        var wanted = HomeDepotParsers.Group(listed).Where(Wanted).OrderByDescending(l => l.Date).ToList();
 
         await using var pdf = new PagePdf();
         var orders = new List<FoundOrder>();
+        var errors = new Dictionary<bool, int>(); // Online and in-store details can fail independently.
         var left = 0;
         foreach (var l in wanted)
         {
             ct.ThrowIfCancellationRequested();
             if (orders.Count >= MaxPerRun) { left++; continue; }
-            var found = await ReadDetailsAsync(page, browser, pdf, ctx, l, ct);
-            if (found is null) { left++; continue; }
-            orders.Add(found);
-            await Task.Delay(Pause, ct);
+            var summary = HomeDepotParsers.FromHistory(l);
+            if (summary is null) { left++; continue; }
+            var alreadyPending = known.TryGetValue(l.Key, out var prior) && prior.DetailsPending;
+            FoundOrder? found = null;
+            if ((!alreadyPending || ctx.Interactive) && errors.GetValueOrDefault(l.Online) < 2)
+            {
+                var detail = await ReadDetailsAsync(page, browser, pdf, ctx, l, ct);
+                found = detail.Order;
+                if (detail.PageError) errors[l.Online] = errors.GetValueOrDefault(l.Online) + 1;
+                await Task.Delay(Pause, ct);
+            }
+            orders.Add(found ?? summary);
         }
+        var pending = orders.Count(o => o.DetailsPending);
+        if (pending > 0) ctx.Log.LogInformation("{Site}: {Pending} purchase(s) recorded from Purchase History; details pending an assisted check", SiteId, pending);
         if (left > 0) ctx.Log.LogInformation("{Site}: {Left} purchase(s) left for the next check", SiteId, left);
         return new DocumentListing([], listed.Count > 0 ? listed.Min(l => l.Date) : null) { Orders = orders, OrdersLeft = left };
     }
@@ -118,36 +126,30 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
             var shown = await ReadRowsAsync(page);
             if (shown.Length > 0 && shown[0].Href != first) return true;
         }
-        return true;
+        throw new SiteLayoutException($"Purchase History did not switch to page {n}.");
     }
 
     /// <summary>
-    /// Opens a purchase's Order Details. A row's link counts from the top of its own page, so one on
-    /// page 1 can be opened directly; one further on is clicked from its page of Purchase History.
+    /// Opens Order Details through the current row on its Purchase History page.
     /// </summary>
     private async Task OpenDetailsAsync(IPage page, HdListed listed, SiteContext ctx, CancellationToken ct)
     {
-        if (listed.Page <= 1)
-        {
-            await page.GotoAsync(listed.Href, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = 60_000 });
-            return;
-        }
         await page.GotoAsync(StartUrl, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = 60_000 });
         await WaitForPageReadyAsync(page, ct);
+        if (await HasSignInFormAsync(page, ct) || await HasHumanCheckAsync(page))
+            throw new SiteLayoutException("Home Depot asked to sign in again. Choose Sign in now.");
         for (var p = 2; p <= listed.Page; p++)
             if (!await GoToPageAsync(page, p, ct)) throw new SiteLayoutException($"Purchase History has no page {p} now.");
         // Let the page finish loading (its cells fill in after the rows appear) before opening a purchase from it.
         await SettleAsync(page);
         for (var i = 0; i < 30 && await page.Locator("[data-testid=tp-skeleton-loader]").First.IsVisibleAsync(); i++) await Task.Delay(500, ct);
-        await Task.Delay(TimeSpan.FromSeconds(2), ct);
         if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-list-page-{listed.Page}-for-{listed.Key}");
-        var q = listed.Href[(listed.Href.IndexOf('?') + 1)..].Split('&');
-        var number = q.FirstOrDefault(x => x.StartsWith("orderNumber=", StringComparison.Ordinal));
-        var date = q.FirstOrDefault(x => x.StartsWith("salesDate=", StringComparison.Ordinal));
-        var link = page.Locator($"a[href*='{number}&{date}']").First;
-        if (!await link.IsVisibleAsync()) link = page.Locator($"a[href*='{number}']").First;
-        ctx.Log.LogInformation("{Site}: opening {Order} from page {Page}: {Href}", SiteId, listed.Key, listed.Page, await link.GetAttributeAsync("href") is { } h ? h[..Math.Min(h.Length, 160)] : "(no link)");
-        await link.ClickAsync();
+        var rows = await ReadRowsAsync(page);
+        var index = Array.FindIndex(rows, row => row.Href == listed.Href);
+        if (index < 0) index = Array.FindIndex(rows, row => HomeDepotParsers.SameHistoryPurchase(listed.Href, row.Href));
+        if (index < 0)
+            throw new SiteLayoutException("The purchase link changed since Purchase History was read.");
+        await page.Locator(OrderLinks).Nth(index).ClickAsync();
         await page.WaitForURLAsync("**/order-details**", new PageWaitForURLOptions { Timeout = 30_000 });
     }
 
@@ -157,33 +159,36 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
               .map(a => ({ href: a.href, text: (a.closest('tr') ?? a.closest('li') ?? a.parentElement?.parentElement ?? a).innerText })))
             """), JsonFile.Options) ?? [];
 
-    private async Task<FoundOrder?> ReadDetailsAsync(IPage page, IBrowserContext browser, PagePdf pdf, SiteContext ctx, HdListed listed, CancellationToken ct)
+    private async Task<(FoundOrder? Order, bool PageError)> ReadDetailsAsync(IPage page, IBrowserContext browser, PagePdf pdf, SiteContext ctx, HdListed listed, CancellationToken ct)
     {
+        // Capture only status codes from the merchant's own requests, with no URLs, tokens or headers.
+        var statuses = new System.Collections.Concurrent.ConcurrentDictionary<int, int>();
+        void OnResponse(object? sender, IResponse response)
+        {
+            if (response.Status >= 400 && Uri.TryCreate(response.Url, UriKind.Absolute, out var url)
+                && url.GetLeftPart(UriPartial.Authority) == Origin && response.Request.ResourceType is "fetch" or "xhr")
+                statuses.AddOrUpdate(response.Status, 1, (_, count) => count + 1);
+        }
+        page.Response += OnResponse;
         try
         {
-            // Home Depot sometimes answers with "Oops!! Something went wrong. Please refresh page": wait and try again once.
-            var shown = false;
-            for (var attempt = 0; attempt < 2 && !shown; attempt++)
+            await OpenDetailsAsync(page, listed, ctx, ct);
+            var content = page.Locator("[data-testid=order-total-value]:visible, [data-testid=lineitems]:visible").First;
+            var error = page.GetByText(HomeDepotParsers.DetailsError).And(page.Locator(":visible")).First;
+            try
             {
-                if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(8), ct);
-                await OpenDetailsAsync(page, listed, ctx, ct);
-                try
-                {
-                    await page.Locator("[data-testid=order-total-value], [data-testid=lineitems]")
-                        .Or(page.GetByText(new System.Text.RegularExpressions.Regex("Something went wrong", System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
-                        .First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 25_000 });
-                }
-                catch (TimeoutException) { }
-                shown = await page.Locator("[data-testid=order-total-value], [data-testid=lineitems]").First.IsVisibleAsync();
+                await content.Or(error).Or(page.Locator($"{UserField}, {PasswordField}").First).First
+                    .WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 25_000 });
             }
-            if (!shown && !await HasSignInFormAsync(page, ct))
+            catch (TimeoutException) { }
+            var pageError = await error.IsVisibleAsync() || await HasSignInFormAsync(page, ct) || await HasHumanCheckAsync(page);
+            if (pageError || !await content.IsVisibleAsync())
             {
-                ctx.Log.LogWarning("{Site}: purchase {Order} didn't show (Home Depot's error page); tried again next time", SiteId, listed.Key);
+                ctx.Log.LogWarning("{Site}: Order Details didn't load after clicking a Purchase History link (same-origin failed requests: {Statuses}).",
+                    SiteId, statuses.IsEmpty ? "none observed" : string.Join(", ", statuses.OrderBy(x => x.Key).Select(x => $"{x.Key} × {x.Value}")));
                 await SaveDiagnosticsAsync(page, ctx, $"order-{listed.Key}");
-                return null;
+                return (null, true);
             }
-            if (await HasSignInFormAsync(page, ct) || await HasHumanCheckAsync(page))
-                throw new SiteLayoutException("Home Depot asked to sign in again (or to pass a check). Choose Sign in now.");
             if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-order-{listed.Key}");
 
             var json = await page.EvaluateAsync<string>("""
@@ -228,11 +233,11 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
                 """);
             var details = System.Text.Json.JsonSerializer.Deserialize<HdDetails>(json, JsonFile.Options)!;
             var found = HomeDepotParsers.ParseDetails(details, listed);
-            if (found is null)
+            if (found is null || found.Items.Count == 0 && !found.Cancelled)
             {
                 ctx.Log.LogWarning("{Site}: couldn't read purchase {Order}", SiteId, listed.Key);
                 await SaveDiagnosticsAsync(page, ctx, $"order-{listed.Key}");
-                return null;
+                return (null, false);
             }
             if (found.Subtotal + found.Shipping - found.Discount + found.Tax != found.Total || found.Items.Count == 0
                 || found.Items.Sum(i => i.UnitPrice * i.Quantity) != found.Subtotal)
@@ -241,14 +246,34 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
                 await SaveDiagnosticsAsync(page, ctx, $"mismatch-{listed.Key}");
             }
             var path = Path.Combine(ctx.WorkDir, $"homedepot-{listed.Key}.pdf");
-            if (!await SaveReceiptAsync(page, browser, pdf, path, ctx))
+            if (!await TryDownloadReceiptAsync(page, path, ctx) && !await SaveReceiptAsync(page, browser, pdf, path, ctx))
                 await pdf.SaveAsync(page, path, Origin);
-            return found with { InvoiceTempPath = path };
+            if (!PdfText.LooksLikePdf(await File.ReadAllBytesAsync(path, ct))) return (null, false);
+            return (found with { InvoiceTempPath = path }, false);
         }
-        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or System.Text.Json.JsonException)
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or System.Text.Json.JsonException or IOException or SiteLayoutException)
         {
             ctx.Log.LogWarning(ex, "{Site}: purchase {Order} failed", SiteId, listed.Key);
-            return null;
+            return (null, ex is SiteLayoutException);
+        }
+        finally { page.Response -= OnResponse; }
+    }
+
+    private async Task<bool> TryDownloadReceiptAsync(IPage page, string path, SiteContext ctx)
+    {
+        var action = page.GetByText("Download receipt", new PageGetByTextOptions { Exact = true }).And(page.Locator(":visible")).First;
+        if (!await action.IsVisibleAsync()) return false;
+        try
+        {
+            var download = await page.RunAndWaitForDownloadAsync(() => action.ClickAsync(),
+                new PageRunAndWaitForDownloadOptions { Timeout = 8_000 });
+            await download.SaveAsAsync(path);
+            return PdfText.LooksLikePdf(await File.ReadAllBytesAsync(path));
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException or IOException)
+        {
+            ctx.Log.LogDebug(ex, "{Site}: Download receipt did not return a PDF", SiteId);
+            return false;
         }
     }
 
@@ -262,6 +287,10 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         var link = page.Locator("[data-testid=view-receipt]").First;
         if (!await link.IsVisibleAsync()) return false;
         var panel = page.Locator("table:has(pre)").First;
+        var download = page.WaitForDownloadAsync(new PageWaitForDownloadOptions { Timeout = 10_000 });
+        var popup = browser.WaitForPageAsync(new BrowserContextWaitForPageOptions { Timeout = 10_000 });
+        _ = download.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        _ = popup.ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
         try
         {
             await link.ClickAsync();
@@ -273,8 +302,6 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         }
         catch (TimeoutException) { /* no panel: a download or a window, below */ }
         catch (PlaywrightException ex) { ctx.Log.LogDebug(ex, "{Site}: receipt panel", SiteId); }
-        var download = page.WaitForDownloadAsync(new PageWaitForDownloadOptions { Timeout = 10_000 });
-        var popup = browser.WaitForPageAsync(new BrowserContextWaitForPageOptions { Timeout = 10_000 });
         try
         {
             var first = await Task.WhenAny(download, popup);
@@ -315,11 +342,6 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         {
             ctx.Log.LogDebug(ex, "{Site}: View Receipt didn't give a file", SiteId);
             return false;
-        }
-        finally
-        {
-            _ = download.ContinueWith(_ => { }, TaskScheduler.Default);
-            _ = popup.ContinueWith(_ => { }, TaskScheduler.Default);
         }
     }
 }

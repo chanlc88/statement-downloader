@@ -150,7 +150,7 @@ public static class WebUi
                 orders = orders.OrderByDescending(o => o.OrderDate).ThenByDescending(o => o.OrderNumber, StringComparer.Ordinal).Select(o => new
                 {
                     o.Id, o.AccountId, account = names.GetValueOrDefault(o.AccountId, o.AccountId), o.OrderNumber, date = o.OrderDate,
-                    o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds,
+                    o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds, o.DetailsPending,
                     hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
                     items = o.Items.Select(i => new { i.Id, i.Title, i.Seller, i.Quantity, i.UnitPrice, i.LineTotal, i.Tax, i.Shipping, i.Discount, i.Refunded, i.Amount, i.State }),
                 }),

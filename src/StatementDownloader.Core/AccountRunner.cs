@@ -179,13 +179,14 @@ public sealed class AccountRunner(
     {
         if (receipts is null) return new(account.Id, state.Status, 0, 0, "Signed in; receipts aren't set up in this build.");
         var recorder = new ReceiptRecorder(config.DocumentsRoot, receipts);
-        int added = 0, updated = 0;
+        int added = 0, updated = 0, pending = 0;
         decimal addedTotal = 0;
         foreach (var found in result.Orders.OrderBy(o => o.OrderDate))
         {
             var (outcome, order) = await recorder.RecordAsync(account, found, now, backfilled, ct);
             if (outcome == ReceiptOutcome.Added) { added++; addedTotal += order.Total; }
             else if (outcome == ReceiptOutcome.Updated) updated++;
+            if (order.DetailsPending) pending++;
         }
 
         if (added > 0 && !backfilled)
@@ -194,14 +195,16 @@ public sealed class AccountRunner(
                 Level = NotificationLevel.Info,
                 AccountId = account.Id,
                 Title = $"{added} new order{(added == 1 ? "" : "s")} from {account.DisplayName}",
-                Message = $"{added} order{(added == 1 ? "" : "s")} totalling {addedTotal.ToString("C", CultureInfo.GetCultureInfo("en-US"))} recorded, with invoices saved." +
-                          (updated > 0 ? $" {updated} earlier order{(updated == 1 ? " was" : "s were")} updated (charges or refunds)." : ""),
+                Message = $"{added} order{(added == 1 ? "" : "s")} totalling {addedTotal.ToString("C", CultureInfo.GetCultureInfo("en-US"))} recorded." +
+                          (updated > 0 ? $" {updated} earlier order{(updated == 1 ? " was" : "s were")} updated." : "") +
+                          (pending > 0 ? $" {pending} order(s) need details. Use Sign in now to try again." : ""),
                 Link = links.Receipts,
             }, ct);
 
         var left = result.OrdersLeft == 0 ? ""
             : backfilled ? $" {result.OrdersLeft} more to read: read the same year again for them."
             : $" {result.OrdersLeft} more to read next time.";
+        if (pending > 0) left += $" {pending} order(s) need details. Use Sign in now to try again.";
         var summary = mode == RunMode.SignInOnly ? "Signed in."
             : backfilled ? $"Signed in; {added} older order(s) recorded, {updated} updated.{left}"
             : added == 0 && updated == 0 ? $"Signed in; no new orders.{left}"

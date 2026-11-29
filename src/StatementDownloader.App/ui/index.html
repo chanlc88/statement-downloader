@@ -827,7 +827,7 @@ async function renderReceipts() {
     </div>`;
 
   const year = +rcpt.year;
-  const sources = d.accounts.map(a => receiptSource(a, year)).join("");
+  const sources = d.accounts.map(a => receiptSource(a, year, d.orders.filter(o => o.accountId === a.id && o.detailsPending).length)).join("");
   const totals = `<div class="rtotals" role="status">
       <span class="rnet"><span class="small">Total after refunds</span><b id="receiptNet"></b></span>
       <span class="rcounts" id="receiptCounts"></span>
@@ -839,12 +839,13 @@ async function renderReceipts() {
   return `<h2 class="receipts-title">Receipts</h2>` + sources + bar + totals + list;
 }
 
-function receiptSource(a, year) {
-  const signIn = ["needs-assist", "unknown", "expiring-soon"].includes(a.authStatus);
+function receiptSource(a, year, pendingDetails) {
+  const signIn = ["needs-assist", "unknown", "expiring-soon"].includes(a.authStatus) || pendingDetails > 0;
   const attention = signIn || a.authStatus === "broken";
   const waiting = ["assist", "fill-assist"].includes(a.running) || a.authStatus === "assisting";
   const runLabel = waiting ? "Waiting for sign-in" : a.running === "fill" ? "Reading orders" : a.running ? "Checking" : "";
-  const attentionLabel = a.authStatus === "broken" ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon" : "Sign-in needed";
+  const attentionLabel = a.authStatus === "broken" ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon"
+    : pendingDetails ? `${pendingDetails} awaiting details` : "Sign-in needed";
   const id = esc(a.id);
   const disabled = runLabel ? "disabled" : "";
   return `<div class="rsource${attention && !runLabel ? " needs-attention" : ""}">
@@ -854,10 +855,13 @@ function receiptSource(a, year) {
         : a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}
       <div class="rsource-actions">
         <button class="${signIn && !runLabel ? "primary" : ""}" ${disabled} data-op="run:${id}"
-          onclick="run('${id}','${signIn ? "assist" : "check"}',this)">${signIn ? "Sign in" : "Check now"}</button>
+          onclick="run('${id}','${signIn ? "assist" : "check"}',this)">${signIn ? "Sign in now" : "Check now"}</button>
         <a href="/accounts/${encodeURIComponent(a.id)}" data-nav class="small">Account</a>
-        ${year ? `<details class="more"><summary aria-label="More actions for ${esc(a.name)}">More</summary>
-          <div class="menu"><button ${disabled} data-op="run:${id}" onclick="fill('${id}',${year},this)">Read all ${year} orders</button></div>
+        ${year || pendingDetails ? `<details class="more"><summary aria-label="More actions for ${esc(a.name)}">More</summary>
+          <div class="menu">
+            ${pendingDetails ? `<button ${disabled} data-op="run:${id}" onclick="run('${id}','check',this)">Check now</button>` : ""}
+            ${year ? `<button ${disabled} data-op="run:${id}" onclick="fill('${id}',${year},this)">Read all ${year} orders</button>` : ""}
+          </div>
         </details>` : ""}
       </div>
     </div>`;
@@ -873,13 +877,14 @@ function orderHtml(o) {
       <td>${esc(i.title)}${i.seller ? `<div class="sub">Sold by ${esc(i.seller)}</div>` : ""}</td>
       <td class="muted">${i.quantity > 1 ? `×${i.quantity}` : ""}</td>
       <td class="amt" title="${esc(breakdown(i))}">${money(i.amount)}</td></tr>`).join("")}</table>`
-    : `<div class="sub">No items read.</div>`;
+    : o.detailsPending ? "" : `<div class="sub">No items read.</div>`;
   const foot = [o.subtotal ? `Items ${money(o.subtotal)}` : "", o.shipping ? `shipping ${money(o.shipping)}` : "", o.discount ? `discounts −${money(o.discount)}` : "",
     o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
     (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
   return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${o.total}" data-refunded="${o.refunded}">
     <div class="ohead"><b>${day(o.date)}</b><span class="num">${esc(o.orderNumber)}</span>
       ${status ? `<span class="rstate ${status[0]}">${status[1]}</span>` : ""}
+      ${o.detailsPending ? '<span class="rstate pending">Details pending</span>' : ""}
       ${o.card ? `<span class="sub">${esc(o.card)}</span>` : ""}
       ${o.job ? `<span class="pill" title="Job or PO name given at checkout">${esc(o.job)}</span>` : ""}
       ${o.backfilled ? `<span class="pill" title="Read when you asked for a year's orders">older</span>` : ""}

@@ -48,6 +48,43 @@ public sealed class HomeDepotTests
 
     private static HdListed Listed(string key = "00009-11111") => new(key, key, new DateOnly(2026, 11, 27), 16.03m, null, "https://example/", "sig");
 
+    [Theory]
+    [InlineData("Oops!! Something went wrong. Please refresh page", true)]
+    [InlineData("Something went wrong", true)]
+    [InlineData("View Receipt", false)]
+    public void Recognizes_the_Order_Details_error(string text, bool expected) =>
+        Assert.Equal(expected, HomeDepotParsers.DetailsError.IsMatch(text));
+
+    [Fact]
+    public void History_only_orders_hold_money_and_jobs_without_claiming_details()
+    {
+        var rows = new[]
+        {
+            Row("WX55555555", "2026-10-20", "S", "Example job", "$50.00"),
+            Row("WX55555555", "2026-10-20", "S", "0", "$-7.00"),
+            Row("WX55555555", "2026-10-20", "S", "0", "$12.00"),
+        }.Select(r => HomeDepotParsers.ParseRow(r)!).ToList();
+        var listed = Assert.Single(HomeDepotParsers.Group(rows));
+        var summary = HomeDepotParsers.FromHistory(listed)!;
+        Assert.Equal(62m, summary.Total);
+        Assert.Equal(7m, Assert.Single(summary.Refunds).Amount);
+        Assert.Equal("Example job", summary.Job);
+        Assert.Equal(listed.Signature, summary.ListSignature);
+        Assert.True(summary.DetailsPending);
+        Assert.Empty(summary.Items);
+        Assert.Null(summary.InvoiceTempPath);
+        Assert.Equal(listed.Signature, Assert.Single(HomeDepotParsers.Group(rows.AsEnumerable().Reverse())).Signature);
+        Assert.Null(HomeDepotParsers.FromHistory(Assert.Single(HomeDepotParsers.Group(rows.Append(rows[0] with { Total = null })))));
+    }
+
+    [Fact]
+    public void The_same_purchase_link_ignores_changes_to_order_row_index()
+    {
+        var href = Row("11111-22222", "2026-10-03", "S", "Example job", "$15.00").Href;
+        Assert.True(HomeDepotParsers.SameHistoryPurchase(href, href.Replace("index=0", "index=12")));
+        Assert.False(HomeDepotParsers.SameHistoryPurchase(href, href.Replace("2026-10-03", "2026-10-04")));
+    }
+
     [Fact]
     public void Reads_an_in_store_receipt()
     {

@@ -68,6 +68,8 @@ public sealed class OrderRecord
     public DateTimeOffset LastReadUtc { get; set; }
     /// <summary>What the order list showed for it when last read; a change (shipped, returned) prompts a re-read.</summary>
     public string? ListSignature { get; set; }
+    /// <summary>The last listing was recorded, but the items and receipt still need a detail read.</summary>
+    public bool DetailsPending { get; set; }
     /// <summary>Found by a backfill (an older order), not a regular check.</summary>
     public bool Backfilled { get; set; }
     public List<OrderItem> Items { get; set; } = [];
@@ -98,13 +100,14 @@ public sealed record FoundOrder
     /// <summary>The site says it's been charged without listing the card charges (Amazon shows a final, not an estimated, total).</summary>
     public bool Charged { get; init; }
     public string? ListSignature { get; init; }
+    public bool DetailsPending { get; init; }
     public string? InvoiceTempPath { get; init; }
 }
 
 /// <summary>What a site is told about an order already on record.</summary>
-public sealed record KnownOrder(string OrderNumber, DateOnly OrderDate, OrderStatus Status, DateTimeOffset LastReadUtc, string? ListSignature)
+public sealed record KnownOrder(string OrderNumber, DateOnly OrderDate, OrderStatus Status, DateTimeOffset LastReadUtc, string? ListSignature, bool DetailsPending = false)
 {
-    public static KnownOrder From(OrderRecord o) => new(o.OrderNumber, o.OrderDate, o.Status, o.LastReadUtc, o.ListSignature);
+    public static KnownOrder From(OrderRecord o) => new(o.OrderNumber, o.OrderDate, o.Status, o.LastReadUtc, o.ListSignature, o.DetailsPending);
 }
 
 public static class Receipts
@@ -121,13 +124,17 @@ public static class Receipts
     /// shows something new for it (shipped, returned, refunded), or it's recent and hasn't been
     /// looked at for a week.
     /// </summary>
-    public static bool NeedsReread(KnownOrder known, string? listSignature, DateOnly today, DateTimeOffset now)
+    public static bool NeedsReread(KnownOrder known, string? listSignature, DateOnly today, DateTimeOffset now,
+        bool retryPendingDetails = false, bool watchForUpdates = true)
     {
-        if (known.Status == OrderStatus.Cancelled) return false;
         var age = today.DayNumber - known.OrderDate.DayNumber;
+        var listChanged = listSignature is not null && known.ListSignature is not null && listSignature != known.ListSignature;
+        if (known.DetailsPending) return retryPendingDetails || listChanged;
+        if (known.Status == OrderStatus.Cancelled) return false;
+        if (listChanged && age <= ChangeWatchDays) return true;
+        if (!watchForUpdates) return false;
         // Not charged yet: read it each time until it is (but not forever, if it never shows a charge).
         if (known.Status == OrderStatus.Open) return age <= ChangeWatchDays;
-        if (listSignature is not null && known.ListSignature is not null && listSignature != known.ListSignature && age <= ChangeWatchDays) return true;
         return age <= RecentDays && now - known.LastReadUtc >= TimeSpan.FromDays(RecentRereadDays);
     }
 
@@ -218,6 +225,17 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         var existing = (await store.GetAsync(account.Id, ct)).FirstOrDefault(o => o.Id == id);
         var order = existing ?? new OrderRecord { Id = id, AccountId = account.Id, OrderNumber = found.OrderNumber, FirstSeenUtc = now, Backfilled = backfilled };
         var before = existing is null ? null : Fingerprint(existing);
+        var wasPending = order.DetailsPending;
+        order.DetailsPending = found.DetailsPending;
+        order.ListSignature = found.ListSignature ?? order.ListSignature;
+
+        // A failed detail refresh can confirm the new list signature, but must keep the last
+        // complete amounts, items, payment information and PDF until a full read replaces them.
+        if (found.DetailsPending && order.LastReadUtc != default)
+        {
+            await store.SaveAsync(order, ct);
+            return (wasPending ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated, order);
+        }
 
         order.OrderDate = found.OrderDate;
         order.Subtotal = found.Subtotal;
@@ -238,8 +256,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
             return r with { Date = seen?.Date ?? DateOnly.FromDateTime(now.LocalDateTime) };
         }).ToList();
         order.Status = Receipts.StatusOf(found);
-        order.ListSignature = found.ListSignature ?? order.ListSignature;
-        order.LastReadUtc = now;
+        if (!found.DetailsPending) order.LastReadUtc = now;
         MergeItems(order, found);
         Allocation.Apply(order);
 
@@ -247,7 +264,8 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
             await FileInvoiceAsync(account, order, temp, now, changed: existing is null || Fingerprint(order) != before, ct);
 
         await store.SaveAsync(order, ct);
-        var outcome = existing is null ? ReceiptOutcome.Added : Fingerprint(order) == before ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated;
+        var outcome = existing is null ? ReceiptOutcome.Added
+            : wasPending == order.DetailsPending && Fingerprint(order) == before ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated;
         return (outcome, order);
     }
 
@@ -312,7 +330,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
 
     /// <summary>The figures a re-read can change; equal fingerprints mean nothing new was learned.</summary>
     private static string Fingerprint(OrderRecord o) => string.Join("|",
-        o.Status, o.Total, o.Tax, o.Shipping, o.Discount, o.Card,
+        o.Status, o.Total, o.Tax, o.Shipping, o.Discount, o.Card, o.Job,
         string.Join(";", o.Charges.Select(c => $"{c.Date}:{c.Amount}")),
         string.Join(";", o.Refunds.Select(r => $"{r.Date}:{r.Amount}")),
         string.Join(";", o.Items.Select(i => $"{i.Title}:{i.Quantity}:{i.UnitPrice}")));

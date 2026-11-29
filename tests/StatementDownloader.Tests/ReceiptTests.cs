@@ -435,6 +435,40 @@ public sealed class ReceiptFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task History_only_refresh_keeps_the_invoice_and_waits_for_assisted_details()
+    {
+        using var s = Build().Item1;
+        var account = s.Account("amazon");
+        var recorder = new ReceiptRecorder(s.Config.DocumentsRoot, s.Receipts);
+        var now = DateTimeOffset.UtcNow;
+        var day = DateOnly.FromDateTime(now.UtcDateTime);
+        var summary = new FoundOrder { OrderNumber = "fixture-order", OrderDate = day, Total = 12m, Charged = true, ListSignature = "list-1", DetailsPending = true };
+        var (_, pending) = await recorder.RecordAsync(account, summary, now, false);
+        Assert.True(pending.DetailsPending);
+        Assert.Null(pending.Path);
+        Assert.False(Receipts.NeedsReread(KnownOrder.From(pending), "list-1", day, now));
+        Assert.True(Receipts.NeedsReread(KnownOrder.From(pending), "list-2", day, now));
+        Assert.True(Receipts.NeedsReread(KnownOrder.From(pending), "list-1", day, now, retryPendingDetails: true));
+
+        var path = Path.Combine(_dir, "fixture.pdf");
+        await File.WriteAllTextAsync(path, "synthetic invoice");
+        var detail = summary with { DetailsPending = false, Items = [new("Example item", null, 1, 12m)], InvoiceTempPath = path };
+        var (updated, complete) = await recorder.RecordAsync(account, detail, now.AddMinutes(1), false);
+        Assert.Equal(ReceiptOutcome.Updated, updated);
+        Assert.False(complete.DetailsPending);
+        Assert.False(Receipts.NeedsReread(KnownOrder.From(complete), "list-1", day.AddDays(10), now.AddDays(10), watchForUpdates: false));
+        Assert.True(Receipts.NeedsReread(KnownOrder.From(complete), "list-2", day, now, watchForUpdates: false));
+
+        var (_, failedRefresh) = await recorder.RecordAsync(account, summary with { ListSignature = "list-2", Total = 20m }, now.AddMinutes(2), false);
+        Assert.True(failedRefresh.DetailsPending);
+        Assert.Equal("list-2", failedRefresh.ListSignature);
+        Assert.Equal(complete.LastReadUtc, failedRefresh.LastReadUtc);
+        Assert.Equal(12m, failedRefresh.Total);
+        Assert.Single(failedRefresh.Items);
+        Assert.Equal("synthetic invoice", File.ReadAllText(failedRefresh.Path!));
+    }
+
+    [Fact]
     public async Task A_new_order_whose_file_is_already_there_replaces_it()
     {
         // The order's own file from before it was on record (here: its record was lost) is replaced, not kept beside as "(2)".
