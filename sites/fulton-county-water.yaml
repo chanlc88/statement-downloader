@@ -1,0 +1,61 @@
+# Fulton County, Georgia — water & sewer bills (waterbilling.fultoncountyga.gov).
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: fulton-county-water
+name: Fulton County Water & Sewer (GA)
+kind: bill
+region: US-GA
+website: https://waterbilling.fultoncountyga.gov
+verified: 2026-11-29
+notes: >
+  The same customer portal as DeKalb County (dekalb-water): "access code" + password, no
+  CAPTCHA or code, session cookies only. Bills & Payment lists bills every two months. A bill
+  with no PDF online (paper billing) shows "Not Available" instead of View Bill and is skipped.
+  The parse patterns follow DeKalb's bill layout and haven't been checked against a Fulton PDF yet.
+
+signIn:
+  url: https://waterbilling.fultoncountyga.gov/app/login.jsp
+  username: '#accessCode'
+  password: '#password'
+  submit: '#login_btn'
+  signedIn: "#logout_btn, a:has-text('Logout'), a:has-text('Log Out')"
+
+documents:
+  steps:
+    - click: "a[href='#tabs-BILLINQ']"     # Bills & Payment tab
+  list:
+    # My Bills: [View Bill (or "Not Available"), bill date "Oct 13, 2026", amount, due date]
+    frame: '#iframe-BILLINQ'
+    rows: '#billTable tbody tr'
+    wait: 45s
+    date: { column: 2 }
+    amount: { column: 3 }
+    link:
+      selector: "a[onclick*='eBillViewerServlet']"
+      attribute: onclick
+      pattern: 'MM_openBrWindow\(''([^'']+)'''
+  download: fetch
+
+parse:
+  require: 'Fulton'
+  date: 'Bill Date:?\s*(\d{1,2}/\d{1,2}/\d{2,4})'
+  statementNumber:
+    - 'Account Number\s+Statement Number\s+\d{6,}\s+(\d{5,})'
+    - 'Statement Number\s*(\d{5,})'
+  accountNumber:
+    - 'Account Number\s+Statement Number\s+(\d{6,})'
+    - 'Account Number\s*(\d{6,})'
+  amount: 'Current Charges\s*\$\s*([\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        Fulton County Water & Sewer Account Number Statement Number 1234567890 98765432 Bill Date:
+        10/13/27 Current Charges $31.00 Total Amount Due $31.00
+      expect: { date: 2027-10-13, statementNumber: '98765432', amount: 31.00, accountNumber: '1234567890' }
+    - text: 'DeKalb County Water & Sewer Bill Date: 10/13/27 Current Charges $31.00'
+      expect: null
+  rows:
+    - cells: ['View Bill', 'Oct 13, 2027', '$31.00', 'Nov 03, 2027']
+      link: "MM_openBrWindow('/app/eBillViewerServlet?key=abc123','bill','width=800')"
+      expect: { date: 2027-10-13, amount: 31.00, url: '/app/eBillViewerServlet?key=abc123' }
