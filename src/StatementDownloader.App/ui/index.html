@@ -6,8 +6,14 @@
 <title>Statement Downloader</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --text: #1d2330; --muted: #5b6475; --line: #e3e6ec;
-    --accent: #2f5bd3; --ok: #1a7a43; --warn: #9a5b00; --bad: #c0362c; --chip: #eef1f6;
+    color-scheme: light;
+    --bg: #ecf0f2; --panel: #fff; --text: #192b37; --muted: #4b5c67; --line: #cfd8de;
+    --brand: #163c58; --accent: #075f8b; --on-accent: #fff; --accent-surface: #cadae4;
+    --chip: #dce4e9; --chip-text: #2e4554;
+    --ok: #075c51; --ok-surface: #d6e7e3; --ok-strong: #076357;
+    --warn: #854700; --warn-surface: #eee3d3; --warn-strong: #8b4d0e;
+    --bad: #9c382f; --bad-surface: #f2e3df; --bad-strong: #91352d;
+    --on-status-strong: #fff;
     /* Type scale, by role. Relative units, so the browser's text size and zoom apply. */
     --fs-title: 1.25rem;    /* page and drawer titles, 600 */
     --fs-section: 1rem;     /* section titles, 600 */
@@ -18,16 +24,28 @@
     --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14171c; --panel: #1c2027; --text: #e7eaf0; --muted: #9aa3b2; --line: #2c323c;
-            --accent: #7c9cff; --ok: #4cc283; --warn: #f0b04a; --bad: #ff7a6e; --chip: #262b34; }
+    :root {
+      color-scheme: dark;
+      --bg: #141d23; --panel: #202c35; --text: #eaf3f9; --muted: #b4c1ca; --line: #3e515e;
+      --brand: #b6d9ef; --accent: #78c8f0; --on-accent: #102c3d; --accent-surface: #2a4558;
+      --chip: #354754; --chip-text: #d9e9f4;
+      --ok: #9fe1d3; --ok-surface: #274942; --ok-strong: #174d45;
+      --warn: #fbd293; --warn-surface: #514025; --warn-strong: #78450d;
+      --bad: #fdc7bf; --bad-surface: #55312e; --bad-strong: #84352e;
+    }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: var(--fs-body)/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: center; gap: 24px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
-  header h1 { font-size: var(--fs-title); font-weight: 600; margin: 0; }
-  nav a { color: var(--muted); text-decoration: none; margin-right: 18px; font-weight: 500; }
-  nav a.active { color: var(--text); }
-  .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad); color: #fff; font-size: var(--fs-micro); text-align: center; margin-left: 4px; }
+  a { color: var(--accent); }
+  :where(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  header { display: flex; align-items: center; gap: 12px 24px; padding: 12px 24px; border-top: 4px solid var(--accent); border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 1; }
+  header h1 { font-size: var(--fs-title); font-weight: 700; margin: 0; color: var(--brand); }
+  nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 5px 9px; border-radius: 6px; font-weight: 500; }
+  nav a:hover { background: var(--accent-surface); color: var(--brand); }
+  nav a.active { background: var(--accent); color: var(--on-accent); }
+  .badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--bad-strong); color: var(--on-status-strong); font-size: var(--fs-micro); text-align: center; margin-left: 4px; }
+  #reviewBadge .badge { background: var(--warn-strong); }
   main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 60px; }
   .muted { color: var(--muted); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
@@ -35,21 +53,25 @@
   .card h2 { font-size: var(--fs-section); font-weight: 600; margin: 0 0 2px; }
   .card h2 a { color: inherit; text-decoration: none; }
   .signin-mode { margin: -16px -18px 12px; padding: 6px 18px; border-radius: 10px 10px 0 0; font-size: var(--fs-small); font-weight: 600; border-bottom: 1px solid var(--line); }
-  .signin-mode.own { background: color-mix(in srgb, var(--ok) 16%, var(--panel)); color: var(--ok); }
-  .signin-mode.remembered { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); }
-  .signin-mode.every-time { background: color-mix(in srgb, var(--warn) 18%, var(--panel)); color: var(--warn); }
+  .signin-mode.own { background: var(--ok-surface); color: var(--ok); }
+  .signin-mode.remembered { background: var(--accent-surface); color: var(--brand); }
+  .signin-mode.every-time { background: var(--warn-surface); color: var(--warn); }
   .signin-mode span { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-small); }
   .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--line); }
   .row:first-of-type { border-top: 0; }
   .row span:first-child { color: var(--muted); }
-  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: var(--fs-small); font-weight: 600; background: var(--chip); }
+  .pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: var(--fs-small); font-weight: 600; background: var(--chip); color: var(--chip-text); }
+  .pill.s-needs-assist { background: var(--bad-surface); }
   .s-healthy { color: var(--ok); } .s-expiring-soon { color: var(--warn); } .s-needs-assist, .s-broken { color: var(--bad); } .s-assisting { color: var(--accent); }
   .issue { border-left: 4px solid var(--bad); background: var(--chip); padding: 8px 12px; border-radius: 6px; margin: 10px 0 0; }
   .issue.heads-up { border-color: var(--warn); } .issue.info { border-color: var(--accent); }
   .issue b { display: block; }
   .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
-  button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button, a.button { font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid transparent; background: var(--accent-surface); color: var(--brand); cursor: pointer; }
+  a.button { display: inline-block; text-decoration: none; }
+  button.primary, a.button.primary { background: var(--accent); color: var(--on-accent); }
+  button.quiet { background: transparent; color: var(--muted); }
+  :is(button:enabled, a.button):hover { border-color: currentColor; }
   button:disabled { opacity: .55; cursor: default; }
   table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
   th, td { text-align: left; padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }
@@ -65,10 +87,11 @@
   .hint { font-size: var(--fs-small); color: var(--muted); margin-top: 4px; }
   .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  .chip { font-size: var(--fs-small); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel); color: var(--muted); cursor: pointer; }
-  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  .tag { display: inline-block; font-size: var(--fs-micro); padding: 0 7px; border-radius: 999px; background: var(--chip); color: var(--muted); margin-left: 4px; }
-  .group-head { display: flex; align-items: baseline; gap: 10px; margin: 26px 0 10px; cursor: pointer; user-select: none; }
+  .chip, .tag { border-radius: 999px; background: var(--chip); color: var(--chip-text); font-weight: 600; }
+  .chip { font-size: var(--fs-small); padding: 3px 10px; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .tag { display: inline-block; font-size: var(--fs-micro); padding: 1px 7px; margin-left: 4px; }
+  .group-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 26px 0 6px; padding: 8px 14px; border-radius: 8px; background: var(--accent-surface); color: var(--brand); cursor: pointer; user-select: none; }
   .group-head:first-child { margin-top: 4px; }
   .group-head h2 { font-size: var(--fs-section); font-weight: 600; margin: 0; }
   .group-head .caret { display: inline-block; width: 12px; color: var(--muted); transition: transform .15s; }
@@ -137,16 +160,22 @@
   /* Accounts overview: a summary, then one compact row per account. */
   .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
   .tile { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; color: inherit; text-decoration: none; }
-  a.tile:hover { border-color: var(--accent); }
+  a.tile:hover { text-decoration: underline; }
   .tile .n { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-  .tile.bad .n { color: var(--bad); } .tile.warn .n { color: var(--warn); } .tile.ok .n { color: var(--ok); }
   .tile .l { font-size: var(--fs-small); color: var(--muted); }
   .tile .who { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile.bad { --tile-fill: var(--bad-strong); } .tile.warn { --tile-fill: var(--warn-strong); } .tile.ok { --tile-fill: var(--ok-strong); }
+  .tile:is(.bad, .warn, .ok) { background: var(--tile-fill); border-color: transparent; color: var(--on-status-strong); }
+  .tile:is(.bad, .warn, .ok) :is(.l, .who) { color: inherit; }
   .arow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1.6fr) auto; gap: 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
   .arow:first-child { border-top: 0; }
   .arow .c-name a { font-weight: 600; color: inherit; text-decoration: none; }
   .arow .c-name a:hover { text-decoration: underline; }
-  .arow .c-status.warn { color: var(--warn); } .arow .c-status.bad { color: var(--bad); } .arow .c-status.busy { color: var(--accent); }
+  .status-label { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: var(--fs-small); font-weight: 600; overflow-wrap: anywhere; }
+  .status-label.ok, .rstate.refund { background: var(--ok-surface); color: var(--ok); }
+  .status-label.warn, .rstate.pending { background: var(--warn-surface); color: var(--warn); }
+  .status-label.bad, .rstate.problem { background: var(--bad-surface); color: var(--bad); }
+  .status-label.busy, .rstate.running { background: var(--accent-surface); color: var(--brand); }
   .arow .c-act { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
   .sub { font-size: var(--fs-small); color: var(--muted); }
   .small { font-size: var(--fs-small); }
@@ -156,8 +185,6 @@
   .mode { font-size: var(--fs-micro); padding: 0 7px; border-radius: 999px; margin-left: 6px; background: var(--chip); color: var(--muted); }
   .mode.every-time { color: var(--warn); } .mode.remembered { color: var(--accent); }
   .linkbtn { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: var(--fs-small); }
-  a.button { display: inline-block; font: inherit; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text); text-decoration: none; }
-  a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   details.more { position: relative; }
   details.more summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); line-height: 1.3; }
   details.more summary::-webkit-details-marker { display: none; }
@@ -194,7 +221,7 @@
   .gapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 12px; }
   .gapbar .what { font-weight: 600; }
   .gapbar input[type=month] { font: inherit; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text); }
-  .attention .lhead { color: var(--bad); }
+  .attention .lhead { color: var(--bad); background: var(--bad-surface); }
   /* Receipts */
   .receipts-title { font-size: var(--fs-title); margin: 0 0 14px; }
   .rbar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
@@ -210,19 +237,14 @@
   .rsource { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-bottom: 10px;
     background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
   .rsource.needs-attention { border-inline-start: 3px solid var(--warn); }
+  .rsource.sign-in-issue { border-inline-start-color: var(--bad); }
   .rsource .rsource-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-inline-start: auto; }
-  .rsource button.primary { color: var(--panel); }
   .rsource .more summary { font-size: var(--fs-small); }
   .rstate { display: inline-block; border-radius: 999px; padding: 2px 9px; font-size: var(--fs-small); font-weight: 600; }
-  .rstate.pending { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--panel)); }
-  .rstate.refund { color: var(--receipt-refund); background: color-mix(in srgb, var(--receipt-refund) 12%, var(--panel)); }
-  :root { --receipt-refund: #146b61; }
-  @media (prefers-color-scheme: dark) { :root { --receipt-refund: #70d7c3; } }
-  .rstate.neutral { color: var(--text); background: var(--chip); }
-  .rstate.running { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+  .rstate.neutral { color: var(--chip-text); background: var(--chip); }
   .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
   .order .ohead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
-  .order .retailer { color: var(--accent); font-weight: 600; overflow-wrap: anywhere; }
+  .order .retailer { background: var(--chip); color: var(--chip-text); padding: 2px 8px; border-radius: 8px; font-weight: 600; overflow-wrap: anywhere; }
   .order .num { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); }
   .order .tot { margin-left: auto; font-weight: 700; font-size: var(--fs-section); font-variant-numeric: tabular-nums; }
   .order .ropen { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
@@ -473,7 +495,7 @@ function accountRow(a) {
     <div class="c-name"><span class="dot ${tone}"></span><a href="/accounts/${a.id}" data-nav title="${esc(a.signIn?.title || "")}: ${esc(a.signIn?.detail || "")}">${esc(a.name)}</a>${mode}</div>
     <div class="c-latest">${a.kind === "receipt" ? latestOrderHtml(a) : d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
-    <div class="c-status ${tone}">${esc(text)}<div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
+    <div class="c-status"><span class="status-label ${tone}">${esc(text)}</span><div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
     <div class="c-act">${mainAction(a)}${moreMenu(a)}</div>
   </div>`;
 }
@@ -521,7 +543,10 @@ async function renderDashboard() {
   const chips = `<div class="dashbar">
       <input type="search" id="dashSearch" placeholder="Search accounts" value="${esc(dashQuery)}" aria-label="Search accounts by name, group, tag, site or folder" title="Name, group, tag, site or folder. Press / to jump here." autocomplete="off">
       ${allTags.length ? `<div class="chips"><span class="muted small">Show:</span>
-      ${allTags.map(t => `<button class="chip ${dashTags.includes(t) ? "on" : ""}" onclick="toggleDashTag('${esc(t)}')">${esc(t)}</button>`).join("")}
+      ${allTags.map(t => {
+        const selected = dashTags.includes(t);
+        return `<button class="chip" aria-pressed="${selected}" onclick="toggleDashTag('${esc(t)}')">${selected ? '<span aria-hidden="true">✓ </span>' : ""}${esc(t)}</button>`;
+      }).join("")}
       ${dashTags.length ? `<a href="#" onclick="dashTags=[];store.set('dashTags',dashTags);render();return false" class="small">clear</a>` : ""}</div>` : ""}</div>
     <div class="empty" id="noMatch" hidden>No accounts match your search.</div>`;
   const top = summaryHtml(s.accounts);
@@ -842,17 +867,18 @@ async function renderReceipts() {
 
 function receiptSource(a, year, pendingDetails) {
   const signIn = ["needs-assist", "unknown", "expiring-soon"].includes(a.authStatus) || pendingDetails > 0;
-  const attention = signIn || a.authStatus === "broken";
+  const broken = a.authStatus === "broken";
+  const attention = signIn || broken;
   const waiting = ["assist", "fill-assist"].includes(a.running) || a.authStatus === "assisting";
   const runLabel = waiting ? "Waiting for sign-in" : a.running === "fill" ? "Reading orders" : a.running ? "Checking" : "";
-  const attentionLabel = a.authStatus === "broken" ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon"
+  const attentionLabel = broken ? "Sign-in issue" : a.authStatus === "expiring-soon" ? "Sign-in expires soon"
     : pendingDetails ? `${pendingDetails} awaiting details` : "Sign-in needed";
   const id = esc(a.id);
   const disabled = runLabel ? "disabled" : "";
-  return `<div class="rsource${attention && !runLabel ? " needs-attention" : ""}">
+  return `<div class="rsource${attention && !runLabel ? ` needs-attention${broken ? " sign-in-issue" : ""}` : ""}">
       <b>${esc(a.name)}</b>
       ${runLabel ? `<span class="rstate running">${runLabel}</span>`
-        : attention ? `<span class="rstate pending">${attentionLabel}</span>`
+         : attention ? `<span class="rstate ${broken ? "problem" : "pending"}">${attentionLabel}</span>`
         : a.lastRun ? `<span class="sub">${esc(a.lastRun)}</span>` : ""}
       <div class="rsource-actions">
         <button class="${signIn && !runLabel ? "primary" : ""}" ${disabled} data-op="run:${id}"
@@ -1025,7 +1051,7 @@ function rootHtml() {
     <div class="muted">It can differ on each computer — for example your Google Drive folder on Windows and on a Mac.</div>
     <label for="root">Base folder on this computer</label>
     <input type="text" id="root" class="mono" value="${esc(d.documentsRoot)}" data-original="${esc(d.documentsRoot)}" spellcheck="false">
-    <div class="rowbtns"><button class="primary" data-op="save:root" onclick="saveRoot(this)">Save</button><button onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
+    <div class="rowbtns"><button class="primary" data-op="save:root" onclick="saveRoot(this)">Save</button><button class="quiet" onclick="cancelEdit()">Cancel</button><span class="msg" role="status"></span></div>`;
 }
 
 /** Notifications: the global switch, and per group who gets emails and whether anything is sent. */
@@ -1267,7 +1293,7 @@ function mountDrawer(trigger, title, fields, label, operation, action, extras = 
     <div class="dbody"><fieldset class="editor-fields">${fields}</fieldset></div>
     <div class="dfoot"><div class="rowbtns">
       <button id="editor-save" class="primary" data-op="${esc(operation)}" onclick="${action}">${esc(label)}</button>
-      <button onclick="cancelEdit()">Cancel</button>
+      <button class="quiet" onclick="cancelEdit()">Cancel</button>
       <span class="msg" role="status"></span>
     </div></div>${extras}`;
   drawer.showModal();
@@ -1651,7 +1677,13 @@ async function render({ focusSection = false } = {}) {
   clearTimeout(timer);
   const p = location.pathname;
   shownUrl = p + location.search;
-  document.querySelectorAll("nav a").forEach(a => a.classList.toggle("active", a.getAttribute("href") === p || (p.startsWith("/accounts") && a.getAttribute("href") === "/")));
+  document.querySelectorAll("nav a").forEach(a => {
+    const href = a.getAttribute("href");
+    const active = href === p || (href === "/" && p.startsWith("/accounts/"));
+    a.classList.toggle("active", active);
+    if (active) a.setAttribute("aria-current", href === p ? "page" : "location");
+    else a.removeAttribute("aria-current");
+  });
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
       : p === "/review" ? await renderReview() : p === "/receipts" ? await renderReceipts() : p === "/issues" ? await renderIssues() : p === "/settings" ? await renderSettings() : await renderDashboard();
