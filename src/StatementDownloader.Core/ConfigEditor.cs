@@ -40,6 +40,10 @@ public static class ConfigEditor
     public static string SetAccountNotify(string yaml, string accountId, bool notify) =>
         SetAccountEntry(yaml, accountId, "notify", notify ? null : "false");
 
+    /// <summary>Sets whether SD signs in to the account (<c>manual: true</c>: you bring its documents); off removes the key.</summary>
+    public static string SetAccountManual(string yaml, string accountId, bool manual) =>
+        SetAccountEntry(yaml, accountId, "manual", manual ? "true" : null);
+
     /// <summary>Sets <c>notifications.enabled</c>; on removes the key (it's the default).</summary>
     public static string SetNotificationsEnabled(string yaml, bool enabled) =>
         SetNotificationsEntry(yaml, "enabled", enabled ? null : ["false"], atTop: true);

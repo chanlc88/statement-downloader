@@ -246,6 +246,15 @@ public static class WebUi
         // the window for you to sign in, as `fill --assist` does.
         write.MapPost("/accounts/{id}/fill", (string id, int? year, bool? assist, AppServices s, RunTracker runs) => StartFill(s, runs, id, year, assist == true));
 
+        // A PDF the person brought for an account SD doesn't sign in to (or any account): the request body
+        // is the PDF. It's read with the account's recipe, checked, filed and recorded like a download.
+        write.MapPost("/accounts/{id}/import-pdf", async (string id, HttpRequest request, AppServices s, CancellationToken ct) =>
+        {
+            var account = s.Account(id);
+            var result = await PdfImport.RunAsync(s, account, request.Body, ct);
+            return result.Outcome == "refused" ? Results.UnprocessableEntity(result) : Results.Ok(result);
+        });
+
         // What the person says about a missing document: myself (I'll get it), none (there was no
         // document), or clear.
         write.MapPost("/accounts/{id}/gaps/{key}/{mark}", async (string id, string key, string mark, AppServices s, CancellationToken ct) =>
@@ -428,6 +437,8 @@ public static class WebUi
     private static IResult StartRun(AppServices s, RunTracker runs, string id, bool interactive)
     {
         var account = s.Account(id);
+        if (account.Manual)
+            return Results.Conflict(new { message = $"SD doesn't sign in to {account.DisplayName}: you bring its {account.KindWord}s and import them." });
         // Accounts on one login share a browser profile, and a run on one also runs the others.
         if (Logins.Siblings(s.Config, account).Any(x => runs.Running.ContainsKey(x.Id)))
             return Results.Conflict(new { message = "Another account on the same sign-in is running; try again when it's done." });
@@ -446,6 +457,8 @@ public static class WebUi
     private static IResult StartFill(AppServices s, RunTracker runs, string id, int? year, bool assist = false)
     {
         var account = s.Account(id);
+        if (account.Manual)
+            return Results.Conflict(new { message = $"SD doesn't sign in to {account.DisplayName}: you bring its {account.KindWord}s and import them." });
         if (Logins.Siblings(s.Config, account).Any(x => runs.Running.ContainsKey(x.Id)))
             return Results.Conflict(new { message = "Another account on the same sign-in is running; try again when it's done." });
         if (!runs.Running.TryAdd(account.Id, ("fill", DateTimeOffset.UtcNow)))
@@ -475,6 +488,9 @@ public static class WebUi
     private static object SignInMode(AccountStatus st, AppServices s, IReadOnlyList<AuthEvent> events)
     {
         var a = st.Account;
+        if (a.Manual)
+            return new { mode = "you-bring", title = "You bring these",
+                detail = $"SD doesn't sign in to this account. When a {a.KindWord} is due, it tells you; get it with Claude in your browser, or download it and choose Import a PDF." };
         var site = s.Sites.GetValueOrDefault(a.Site);
         if (site?.NeedsPerson == true)
             return new { mode = "every-time", title = "Needs you every time",
@@ -531,6 +547,7 @@ public static class WebUi
             missing = GapFinder.Find(mine.Select(d => d.DocumentDate), schedule.ExpectFrom, schedule.GapMarks, s.Ticks.QuietMonths(st.Account, schedule))?.MissingCount ?? 0,
             lastCheckedUtc = schedule.LastFullCheckUtc,
             signIn = SignInMode(st, s, events),
+            manual = a.Manual,
             a.Id,
             name = a.DisplayName,
             group = a.Group,

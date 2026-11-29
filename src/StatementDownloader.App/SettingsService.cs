@@ -13,7 +13,7 @@ public sealed record GroupRename(string? From, string? To);
 public sealed record NotificationsChange(bool? Enabled, List<GroupNotificationsChange>? Groups);
 public sealed record GroupNotificationsChange(string Name, List<string>? Email, bool? Enabled);
 public sealed record NewAccount(string? Name, string? Site, string? Group, List<string>? Tags, Dictionary<string, string>? Options, string? Credential, string? Folder, string? FileName);
-public sealed record AccountLocationChange(string Id, string? Folder, string? FileName, string? Group = null, List<string>? Tags = null, bool? Notify = null);
+public sealed record AccountLocationChange(string Id, string? Folder, string? FileName, string? Group = null, List<string>? Tags = null, bool? Notify = null, bool? Manual = null);
 public sealed record AddedAccount(string Id, int Imported, bool DryRun = false);
 
 /// <summary>
@@ -124,6 +124,7 @@ public static class SettingsService
                 if (a.Group is { } group && group.Trim() != (account.Group ?? "")) yaml = ConfigEditor.SetAccountGroup(yaml, account.Id, group);
                 if (a.Tags is { } tags && !ConfigEditor.NormalizeTags(tags).SequenceEqual(account.Tags)) yaml = ConfigEditor.SetAccountTags(yaml, account.Id, tags);
                 if (a.Notify is { } notify && notify != account.Notify) yaml = ConfigEditor.SetAccountNotify(yaml, account.Id, notify);
+                if (a.Manual is { } manual && manual != account.Manual) yaml = ConfigEditor.SetAccountManual(yaml, account.Id, manual);
             }
             if (change.Notifications is { } nc)
             {
@@ -149,7 +150,7 @@ public static class SettingsService
             // Apply to the running agent.
             s.Config.DocumentsRoot = saved.DocumentsRoot;
             foreach (var a in s.Config.Accounts)
-                if (saved.Accounts.FirstOrDefault(x => x.Id == a.Id) is { } n) { a.Folder = n.Folder; a.FileName = n.FileName; a.Group = n.Group; a.Tags = n.Tags; a.Notify = n.Notify; }
+                if (saved.Accounts.FirstOrDefault(x => x.Id == a.Id) is { } n) { a.Folder = n.Folder; a.FileName = n.FileName; a.Group = n.Group; a.Tags = n.Tags; a.Notify = n.Notify; a.Manual = n.Manual; }
             s.Config.Notifications.Enabled = saved.Notifications.Enabled;
             s.Config.Notifications.Groups = saved.Notifications.Groups;
         }
@@ -200,7 +201,7 @@ public static class SettingsService
             var sched = await s.Schedule.GetAsync(a.Id, ct);
             accounts.Add(new
             {
-                a.Id, name = a.DisplayName, a.Site, group = a.Group, tags = a.Tags, notify = a.Notify, sharesSignInWith = Logins.Siblings(s.Config, a).Select(x => x.DisplayName), a.Folder, a.FileName, example, relative = Relative(s.Config.DocumentsRoot, example),
+                a.Id, name = a.DisplayName, a.Site, group = a.Group, tags = a.Tags, notify = a.Notify, manual = a.Manual, sharesSignInWith = Logins.Siblings(s.Config, a).Select(x => x.DisplayName), a.Folder, a.FileName, example, relative = Relative(s.Config.DocumentsRoot, example),
                 // Whether it only has statements in months with activity, and what the site's recipe says.
                 quietMonths = s.Ticks.QuietMonths(a, sched), quietBySite = s.Ticks.QuietMonthsBySite(a),
             });

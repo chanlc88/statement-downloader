@@ -82,6 +82,7 @@ accounts:
     # Optional: the section it's listed under, and labels to filter by.
     group: "My Rental LLC"          # its notifications go to that group's addresses
     # notify: false                 # send no notifications for this account
+    # manual: true                  # SD never signs in: you bring the PDFs (Import a PDF), it says when one is due
     tags: [utility, water]
     site: dekalb-water
     kind: bill

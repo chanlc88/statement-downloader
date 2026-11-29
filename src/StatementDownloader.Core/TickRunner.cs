@@ -48,6 +48,12 @@ public sealed class TickRunner(
                 var (estimate, _) = await EstimateAsync(account, ct);
                 var state = await schedule.GetAsync(account.Id, ct);
                 var decision = SchedulePlanner.Decide(account, config.Schedule, estimate, state, clock.GetUtcNow(), zone, QuietMonths(account, state));
+                if (account.Manual)
+                {
+                    // SD never signs in: it tells the person when a document is due instead.
+                    await RaiseDueAsync(account, decision, ct);
+                    continue;
+                }
                 await HandleNoticeAsync(account, decision, state, ct);
 
                 if (decision.Run == PlannedRun.None) continue;
@@ -74,11 +80,12 @@ public sealed class TickRunner(
     /// <summary>Runs one account now regardless of schedule (Check now / Sign in now).</summary>
     public async Task<RunReport> RunNowAsync(AccountConfig account, bool interactive, CancellationToken ct = default, bool capture = false)
     {
+        RefuseManual(account);
         using var runLock = TryLock(wait: TimeSpan.FromMinutes(15)) ?? throw new InvalidOperationException("Another run is in progress; try again shortly.");
         var report = await runner.RunAsync(account, RunMode.Full, interactive, ct, capture);
         // Accounts on the same login are fetched in the same go: the sign-in just made covers them.
         if (report.Auth is AuthStatus.Healthy or AuthStatus.ExpiringSoon)
-            foreach (var sibling in Logins.Siblings(config, account))
+            foreach (var sibling in Logins.Siblings(config, account).Where(x => !x.Manual))
             {
                 var r = await runner.RunAsync(sibling, RunMode.Full, interactive && runner.NeedsPerson(sibling), ct, capture);
                 report = report with
@@ -149,6 +156,7 @@ public sealed class TickRunner(
     /// </summary>
     public async Task<FillOutcome> FillGapsAsync(AccountConfig account, int? year, bool interactive, CancellationToken ct = default)
     {
+        RefuseManual(account);
         using var runLock = TryLock(wait: TimeSpan.FromMinutes(15)) ?? throw new InvalidOperationException("Another run is in progress; try again shortly.");
         if (account.Kind == DocumentKind.Receipt) return await FillOrdersAsync(account, year, interactive, ct);
         var kind = account.KindWord;
@@ -284,6 +292,38 @@ public sealed class TickRunner(
             list.Add(new(a, await auth.GetAsync(a.Id, ct), estimate, decision, docs.MaxBy(d => d.DocumentDate), docs.Count, issues.Where(i => i.AccountId == a.Id).ToList()));
         }
         return list;
+    }
+
+    public static string DueIssueKey(string id) => $"due:{id}";
+
+    /// <summary>Files a document the person brought; callers hold the run lock (<see cref="UnderRunLockAsync{T}"/>).</summary>
+    public Task<DocumentRecord?> ImportAsync(AccountConfig account, FoundDocument found, CancellationToken ct = default) =>
+        runner.ImportAsync(account, found, ct);
+
+    /// <summary>Accounts SD doesn't sign in to: checking, signing in and filling are the person's to do.</summary>
+    private static void RefuseManual(AccountConfig account)
+    {
+        if (account.Manual)
+            throw new InvalidOperationException($"SD doesn't sign in to {account.DisplayName}: you bring its {account.KindWord}s and import them.");
+    }
+
+    /// <summary>
+    /// For an account SD doesn't sign in to: while a document is due (its window is open, or it's late),
+    /// one notice says so. Importing a new document resolves it.
+    /// </summary>
+    private Task RaiseDueAsync(AccountConfig account, ScheduleDecision decision, CancellationToken ct)
+    {
+        if (decision.Run != PlannedRun.FullCheck || decision.Expected is not { } expected) return Task.CompletedTask;
+        var kind = account.KindWord;
+        var late = decision.Phase is SchedulePhase.Overdue or SchedulePhase.Stale;
+        return notify.RaiseAsync(DueIssueKey(account.Id), new Notification
+        {
+            Level = NotificationLevel.HeadsUp,
+            AccountId = account.Id,
+            Title = $"{account.DisplayName}: {kind} {(late ? "is late" : "due")}",
+            Message = $"The next {kind} was expected around {expected:yyyy-MM-dd}. SD doesn't sign in to this account: bring it in (for example with Claude in your browser), or download it and choose Import a PDF on the account's page.",
+            Link = links.Account(account.Id),
+        }, ct);
     }
 
     private async Task HandleNoticeAsync(AccountConfig account, ScheduleDecision decision, ScheduleState state, CancellationToken ct)

@@ -149,6 +149,8 @@ const themeManager = (() => {
   .preview { font: var(--fs-small) var(--mono); background: var(--chip); border-radius: 7px; padding: 7px 10px; margin-top: 10px; word-break: break-all; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip, .tag { border-radius: 999px; background: var(--tag-fill, var(--chip)); color: var(--tag-color, var(--chip-text)); font-weight: 600; }
+  /* Accounts SD doesn't sign in to: no fill or check buttons (the person brings the documents). */
+  .manual-acct [onclick^="fill("], .manual-acct [onclick*=";fill("] { display: none; }
   [data-tag="bank" i] { --tag-fill: light-dark(#b1d4fa, #244e7e); --tag-color: light-dark(#204d87, #c7e1ff); }
   [data-tag="credit-card" i] { --tag-fill: light-dark(#f5cf78, #6f4c06); --tag-color: light-dark(#654300, #ffe3a0); }
   [data-tag="retail" i] { --tag-fill: light-dark(#f1ad91, #713a2b); --tag-color: light-dark(#742f1a, #ffd0bd); }
@@ -654,6 +656,16 @@ const showDoc = (id, btn) => working(btn, "Opening…", () => post(`/documents/$
 function statusLine(a) {
   if (a.running) return ["busy", ["assist", "fill-assist"].includes(a.running) ? "Waiting for you in the browser window…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading older orders…" : `Looking for older ${a.kind}s…`) : "Checking now…"];
   if (a.auth.status === "assisting") return ["busy", "Signing in…"];
+  if (a.manual) {
+    if (a.pendingReview) return ["warn", `${a.pendingReview} waiting for your review`];
+    const m = a.estimate;
+    switch (a.decision.phase) {
+      case "in-window": return ["warn", `Due now · bring it in`];
+      case "overdue": case "stale": return ["warn", `Late: expected ${shortDay(m.nextExpected)} · bring it in`];
+      case "learning": return ["ok", "Learning the schedule"];
+    }
+    return ["ok", m ? `Up to date · next due ~${shortDay(m.nextExpected)}` : "Up to date"];
+  }
   if (a.auth.status === "needs-assist") return ["bad", "Needs you to sign in"];
   if (a.auth.status === "broken") return ["bad", `Can't sign in${a.auth.explain ? `: ${a.auth.explain}` : ""}`];
   const issue = a.issues.find(i => i.level === "action-needed");
@@ -673,6 +685,7 @@ function statusLine(a) {
 
 /** The one button the account needs now: sign in, review, or check. */
 function mainAction(a) {
+  if (a.manual) return a.pendingReview ? `<a class="button primary" href="/review" data-nav>Review</a>` : `<a class="button" href="/accounts/${a.id}" data-nav title="Import a PDF you downloaded">Import</a>`;
   if (a.running || a.auth.status === "assisting") return `<button disabled>${a.running === "check" ? "Checking…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading orders…" : "Filling gaps…") : "Signing in…"}</button>`;
   if (["needs-assist", "unknown", "expiring-soon", "broken"].includes(a.auth.status)) return `<button class="primary" data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in</button>`;
   if (a.pendingReview) return `<a class="button primary" href="/review" data-nav>Review</a>`;
@@ -686,7 +699,7 @@ function moreMenu(a, receiptOptions = {}) {
   const shared = (a.sharesSignInWith || []).length ? ` Also checks ${esc(a.sharesSignInWith.join(", "))}.` : "";
   const d = a.lastDocument;
   return `<details class="more"><summary title="More" aria-label="More actions for ${esc(a.name)}">⋯</summary><div class="menu">
-    ${signInMain ? `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`
+    ${a.manual ? "" : signInMain ? `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`
       : `<button ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in now<span class="sub">Opens a browser window, signs in, then checks for new ${esc(a.kind)}s.${shared}</span></button>`}
     ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
     ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
@@ -704,7 +717,7 @@ function accountRow(a, receiptOptions = {}) {
   if (signInForDetails) { tone = "warn"; text = `${pendingDetails} awaiting details`; }
   const d = a.lastDocument;
   const fresh = d?.firstSeenUtc && Date.now() - new Date(d.firstSeenUtc) < 7 * 864e5;
-  const mode = a.signIn && a.signIn.mode !== "own" ? `<span class="mode ${a.signIn.mode}" title="${esc(a.signIn.detail)}">${a.signIn.mode === "every-time" ? "you sign in" : "remembered"}</span>` : "";
+  const mode = a.signIn && a.signIn.mode !== "own" ? `<span class="mode ${a.signIn.mode}" title="${esc(a.signIn.detail)}">${a.signIn.mode === "every-time" ? "you sign in" : a.signIn.mode === "you-bring" ? "you bring" : "remembered"}</span>` : "";
   const words = [a.name, a.id, a.site, a.group, a.folder, a.kind, ...(a.tags || [])].filter(Boolean).join(" ").toLowerCase();
   return `<div class="arow" data-search="${esc(words)}" data-tags="${esc(JSON.stringify(a.tags || []))}"${needsYou(a) ? " data-needs-you" : ""}>
     <div class="c-name">
@@ -713,7 +726,7 @@ function accountRow(a, receiptOptions = {}) {
     </div>
     <div class="c-latest">${a.kind === "receipt" ? latestOrderHtml(a) : d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
-    <div class="c-status"><span class="status-label ${tone}">${esc(text)}</span><div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
+    <div class="c-status"><span class="status-label ${tone}">${esc(text)}</span><div class="sub">${a.manual ? "SD doesn't sign in" : a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
     <div class="c-act">${signInForDetails ? `<button class="primary" data-op="run:${a.id}" onclick="run('${a.id}','assist',this)">Sign in now</button>` : mainAction(a)}${moreMenu(a, receiptOptions)}</div>
   </div>`;
 }
@@ -907,6 +920,12 @@ function scheduleText(a) {
     The next is expected around <b>${day(e.nextExpected)}</b>. SD checks for it from ${shortDay(e.windowStart)} to ${shortDay(e.windowEnd)},
     after signing in once beforehand to make sure the login still works; if it's late, SD checks daily and tells you.`;
 }
+/** For an account SD doesn't sign in to: when the next one is due, and that it only tells you. */
+function manualScheduleText(a) {
+  const e = a.estimate, k = esc(a.kind);
+  const when = e ? `The next is expected around <b>${day(e.nextExpected)}</b>. ` : "";
+  return `${when}SD doesn't sign in to this account: when a ${k} is due it tells you, and you bring it in, with Claude in your browser or by downloading it and choosing <b>Import a PDF</b>.`;
+}
 
 function accountHead(a) {
   const [tone, text] = statusLine(a);
@@ -917,12 +936,14 @@ function accountHead(a) {
   return `<div class="card acct-head">
     <h2>${esc(a.name)}${tagsHtml(a.tags)}</h2>
     <div class="state ${tone}"><span class="dot ${tone}"></span>${esc(text)}</div>
-    <div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.lastRun ? ` · ${esc(a.lastRun)}` : ""}</div>
+    <div class="sub">${a.manual ? (a.missing ? `${a.missing} ${esc(a.kind)}${a.missing === 1 ? "" : "s"} missing` : `Nothing missing`) : a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.lastRun ? ` · ${esc(a.lastRun)}` : ""}</div>
     ${a.signIn ? `<p class="sub"><b>${esc(a.signIn.title)}.</b> ${esc(a.signIn.detail)}${shared}</p>` : ""}
     ${a.issues.map(i => issueHtml(i, true)).join("")}
     <div class="actions">
+      ${a.manual ? `<button class="primary" data-op="import:${a.id}" onclick="$('#importPdf').click()">Import a PDF</button>
+      <input type="file" id="importPdf" accept="application/pdf,.pdf" multiple hidden onchange="importPdfs('${a.id}',this)">` : `
       <button class="${signInFirst ? "primary" : ""}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','assist',this)" title="Opens a browser window, signs in, then checks for new ${esc(a.kind)}s">Sign in now</button>
-      <button class="${signInFirst ? "" : "primary"}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>
+      <button class="${signInFirst ? "" : "primary"}" ${busy} data-op="run:${a.id}" onclick="run('${a.id}','check',this)">Check now</button>`}
       ${d ? `<button onclick="openDoc('${d.id}')">Open latest ${esc(a.kind)}</button><button onclick="showDoc('${d.id}',this)">Show in folder</button>` : ""}
       ${a.lastOrder?.hasFile ? `<button onclick="openReceipt('${esc(a.lastOrder.id)}')">Open latest receipt</button>` : ""}
       <button onclick="editInDrawer('${a.id}',this)">Edit account</button>
@@ -1072,9 +1093,9 @@ async function renderAccount(id, assist) {
     <p>Choosing <b>Sign in now</b> opens a browser window on this computer with your username and password filled in.
     Finish whatever the site asks (verification code, CAPTCHA) and tick “remember me” if it's offered. Any waiting ${esc(a.kind)}s are downloaded right after.</p></div>` : "";
   const historyTitle = a.kind === "receipt" ? "Orders" : `${esc(a.kind[0].toUpperCase() + a.kind.slice(1))}s`;
-  return `${callout}${accountHead(a)}
+  return `<div class="${a.manual ? "manual-acct" : ""}">${callout}${accountHead(a)}
     <h3>When ${esc(a.kind)}s come</h3>
-    <div class="card"><p style="margin:0">${scheduleText(a)}</p>
+    <div class="card"><p style="margin:0">${a.manual ? manualScheduleText(a) : scheduleText(a)}</p>
       <p class="sub" style="margin:8px 0 0">Saved to <code>${esc(a.folder)}</code></p></div>
     <section aria-labelledby="account-history-title">
       <h3 class="section-title" id="account-history-title">${historyTitle}</h3>
@@ -1083,7 +1104,7 @@ async function renderAccount(id, assist) {
     <section aria-labelledby="account-sign-ins-title">
       <h3 class="section-title" id="account-sign-ins-title">Sign-ins</h3>
       ${signInsHtml(d.signIns, a.id)}
-    </section>`;
+    </section></div>`;
 }
 
 /** A receipt account's orders by year, with the button that reads a whole year. */
@@ -1629,6 +1650,8 @@ function editorHtml(a) {
         <div class="hint">With activity only, a month without a statement isn't counted as missing or late.</div></div>
       <div><label class="check"><input type="checkbox" id="f-notify" ${a.notify ? "checked" : ""} data-original="${a.notify}"> Send notifications for this account</label>
         <div class="hint">They go to its group's addresses (<a href="/settings#notifications" data-nav>Notification settings</a>). Off: nothing is sent for it; problems still show under Issues.</div></div>
+      <div><label class="check"><input type="checkbox" id="f-manual" ${a.manual ? "checked" : ""} data-original="${!!a.manual}"> I bring its statements; SD doesn't sign in</label>
+        <div class="hint">For a site that objects to SD's browser. SD still tells you when one is due and lists what's missing; get them with Claude in your browser, or download them and use Import a PDF on the account's page.</div></div>
     </section>` : ""}`;
 }
 
@@ -1946,7 +1969,7 @@ async function saveAccount(btn) {
   const group = accountGroupValue();
   if (group === null) return;
   const id = editingId;
-  const account = { id, ...destinationValues(), group, tags: editorTags(), notify: $("#f-notify").checked };
+  const account = { id, ...destinationValues(), group, tags: editorTags(), notify: $("#f-notify").checked, manual: $("#f-manual").checked };
   const saved = await saveWithPreview(btn, "Saving…", async () => {
     const error = await postSettings({ accounts: [account] });
     if (error) throw new Error(error);
@@ -2325,6 +2348,23 @@ async function runActions(docId, btn) {
   if (!confirm("Run this account's actions (such as recording an expense) on this old document?")) return;
   const r = await working(btn, "Running…", () => post(`/documents/${encodeURIComponent(docId)}/run-actions`));
   if (r) toast(r.failed ? `${r.failed} action(s) failed: see Issues.` : "Its actions ran.", r.failed ? "bad" : "ok");
+  render();
+}
+/** PDFs the person brought for an account SD doesn't sign in to: each is read, checked and filed like a download. */
+async function importPdfs(id, input) {
+  const files = [...input.files];
+  input.value = "";
+  const btn = document.querySelector(`[data-op="import:${id}"]`);
+  let filed = 0;
+  await working(btn, "Importing…", async () => {
+    for (const f of files) {
+      try {
+        const r = await api(`/accounts/${encodeURIComponent(id)}/import-pdf`, { method: "POST", headers: { "Content-Type": "application/pdf" }, body: f });
+        if (r.outcome === "filed") filed++; else toast(`${f.name}: ${r.message}`);
+      } catch (e) { toast(`${f.name}: ${errorText(e)}`, "bad"); }
+    }
+  });
+  if (filed) toast(`Filed ${filed} PDF${filed === 1 ? "" : "s"}.`);
   render();
 }
 async function importHistory(id, btn) {

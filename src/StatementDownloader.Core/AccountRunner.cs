@@ -173,6 +173,27 @@ public sealed class AccountRunner(
     }
 
     /// <summary>
+    /// Files a document the person brought (downloaded themselves, or with Claude in their browser) the
+    /// way a downloaded one is filed: named and placed by the account's settings and recorded. One newer
+    /// than every document on record counts as new (notice, review, actions); an older one fills a gap
+    /// quietly. Returns null when it's already on record (the temp file is then deleted).
+    /// </summary>
+    public async Task<DocumentRecord?> ImportAsync(AccountConfig account, FoundDocument found, CancellationToken ct = default)
+    {
+        var docs = await documents.GetAsync(account.Id, ct);
+        var backfilled = docs.Any(d => d.DocumentDate >= found.DocumentDate);
+        var known = docs.Select(d => new KnownDocument(d.DocumentDate, d.StatementNumber)).ToList();
+        var now = clock.GetUtcNow();
+        var record = await FileDocumentAsync(account, found, known, now, backfilled, ct);
+        if (record is null || backfilled) return record;
+        await notify.ResolveAsync(TickRunner.OverdueIssueKey(account.Id), null, ct);
+        await notify.ResolveAsync(TickRunner.StaleIssueKey(account.Id), null, ct);
+        await notify.ResolveAsync(TickRunner.DueIssueKey(account.Id), null, ct);
+        await actions.RunPendingAsync(account, ct);
+        return record;
+    }
+
+    /// <summary>
     /// Records the orders a receipt site read: new ones are added, re-read ones updated. One
     /// notification per check says what came in (not one per order); a backfill is recorded quietly.
     /// </summary>

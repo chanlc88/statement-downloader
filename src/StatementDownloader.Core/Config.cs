@@ -145,6 +145,11 @@ public sealed class AccountConfig
     public bool Enabled { get; set; } = true;
     /// <summary>False sends no notifications for this account on any channel (issues still show in the app).</summary>
     public bool Notify { get; set; } = true;
+    /// <summary>
+    /// SD never signs in to this account: you bring its documents (for example with Claude in your own
+    /// browser) and import them. SD still works out when each is due, tells you, and lists what's missing.
+    /// </summary>
+    public bool Manual { get; set; }
 
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Id : Name!;
     public string KindWord => Kind.ToString().ToLowerInvariant();
