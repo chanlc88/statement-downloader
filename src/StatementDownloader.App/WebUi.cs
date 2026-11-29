@@ -48,7 +48,7 @@ public static class WebUi
         var html = LoadIndex().Replace("__UI_KEY__", services.UiKey);
 
         // Pages: one client-side app for every route.
-        foreach (var route in new[] { "/", "/accounts/{id}", "/review", "/receipts", "/issues", "/settings" })
+        foreach (var route in new[] { "/", "/accounts/{id}", "/review", "/receipts", "/issues", "/groups", "/settings" })
             app.MapGet(route, () => Results.Content(html, "text/html; charset=utf-8"));
 
         var api = app.MapGroup("/api");

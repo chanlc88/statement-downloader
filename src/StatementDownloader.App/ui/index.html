@@ -159,6 +159,14 @@
   .settings-section { margin-top: 16px; }
   .settings-section h2 { font-size: var(--fs-section); scroll-margin-top: 90px; }
   .settings-links { display: flex; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; }
+  .group-admin { margin-top: 14px; }
+  .group-admin .lhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; background: var(--accent-surface); color: var(--brand); text-transform: none; letter-spacing: normal; }
+  .group-admin .lhead h3 { margin: 0; }
+  .group-admin .lhead button { margin-inline-start: auto; background: var(--panel); }
+  .group-admin .lrow label { margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+  .group-admin .lrow .chips { margin: 3px 0 0 22px; gap: 4px; }
+  .group-admin .tag { margin: 0; overflow-wrap: anywhere; }
+  .group-admin .group-select { margin: 0; }
   .editor-section .preview dd { margin: 0; overflow-wrap: anywhere; word-break: normal; }
   .editor-section .preview dt { font-weight: 600; }
   .editor-section .preview dt:not(:first-child) { margin-top: 8px; }
@@ -298,6 +306,7 @@
     <a href="/review" data-nav>Review <span id="reviewBadge"></span></a>
     <a href="/receipts" data-nav>Receipts</a>
     <a href="/issues" data-nav>Issues <span id="issueBadge"></span></a>
+    <a href="/groups" data-nav>Groups</a>
     <a href="/settings" data-nav>Settings</a>
   </nav>
   <span class="muted small" id="machine" style="margin-left:auto"></span>
@@ -1035,13 +1044,12 @@ function insertToken(t) {
 document.addEventListener("focusin", e => { if (e.target.id === "f-folder" || e.target.id === "f-file") tokenTarget = e.target.id; });
 
 const TOKENS_HELP = `Tokens: <code>{year}</code> <code>{month}</code> <code>{date:yyyy-MM-dd}</code> <code>{statement}</code> (statement or invoice number) <code>{account}</code> <code>{kind}</code>. Use <code>/</code> between folder levels.`;
-let settingsData = null, editingId = null, editingRoot = false, settingsFilter = "";
+let settingsData = null, editingId = null, editingRoot = false, settingsFilter = "", groupFilter = "";
 const selectedAccountIds = new Set();
 
 async function renderSettings() {
   settingsData = await api("/settings");
   editingRoot = false;
-  selectedAccountIds.clear();
   const d = settingsData;
   return `<nav class="settings-links" aria-label="Settings sections">
       <a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
@@ -1052,19 +1060,55 @@ async function renderSettings() {
       <div class="toolbar">
         <input type="search" id="acctFilter" placeholder="Filter by account, group, tag, site or folder" value="${esc(settingsFilter)}" aria-label="Filter accounts">
         <span class="muted" id="acctCount"></span>
-        <button id="renameGroup" onclick="openGroupEditor(this, 'rename')" ${d.notifications.groups.length ? "" : "disabled"}>Rename group</button>
+        <a href="/groups" class="button" data-nav>Manage groups</a>
         <button class="primary" style="margin-left:auto" data-op="load:sites" onclick="addAccount(this)">Add account</button>
-      </div>
-      <div class="toolbar" aria-label="Account selection">
-        <label class="check"><input type="checkbox" id="selectVisibleAccounts"> Select visible accounts</label>
-        <span id="selectedAccountsCount" class="muted small" role="status"></span>
-        <button id="moveAccounts" onclick="openGroupEditor(this, 'move')" disabled>Move to group</button>
-        <button id="clearAccountSelection" onclick="clearAccountSelection()" hidden>Clear selection</button>
       </div>
       <div class="list" id="acctList">${listHtml()}</div>
     </section>
     <p class="hint">${TOKENS_HELP} Changes only affect new documents; files already saved stay where they are.</p>
     <p class="hint">Saved to <code>${esc(d.configFile)}</code>. Comments are kept, the previous version is kept as <code>config.yaml.bak</code>, and changes take effect immediately.</p>`;
+}
+
+async function renderGroups() {
+  settingsData = await api("/settings");
+  selectedAccountIds.clear();
+  return `<h2>Groups</h2>
+    <p class="muted">Rename a group from its heading. To move accounts or start a new group, select the accounts and choose Move to group.</p>
+    <div class="toolbar">
+      <input type="search" id="groupFilter" placeholder="Search groups, accounts, or tags" value="${esc(groupFilter)}" aria-label="Search groups and accounts">
+      <span class="muted" id="acctCount"></span>
+      <button class="primary" id="moveAccounts" onclick="openGroupEditor(this)" disabled>Move to group</button>
+    </div>
+    <div class="toolbar" role="group" aria-label="Account selection">
+      <label class="check"><input type="checkbox" id="selectVisibleAccounts"> Select visible accounts</label>
+      <span id="selectedAccountsCount" class="muted small" role="status"></span>
+      <button id="clearAccountSelection" onclick="clearAccountSelection()" hidden>Clear selection</button>
+    </div>
+    <div id="groupList">${groupListHtml()}</div>
+    <div class="empty" id="noGroupMatch" hidden>No groups or accounts match your search.</div>`;
+}
+
+function groupListHtml() {
+  const { accounts, notifications } = settingsData;
+  const groups = notifications.groups.map(g => g.name);
+  if (accounts.some(a => !a.group)) groups.push(null);
+  if (!groups.length) return '<div class="empty">No groups or accounts configured.</div>';
+  return groups.map((group, index) => {
+    const name = group ?? "Ungrouped";
+    const members = accounts.filter(a => (a.group || "").toLowerCase() === (group || "").toLowerCase());
+    return `<section class="list group-admin" data-group-section="${esc(name)}" aria-labelledby="group-${index}">
+      <div class="lhead">
+        ${members.length ? `<input type="checkbox" class="group-select" data-select-group aria-label="Select visible accounts in ${esc(name)}">` : ""}
+        <h3 id="group-${index}">${esc(name)}</h3>
+        <span class="muted small">${members.length} account${members.length === 1 ? "" : "s"}</span>
+        ${group ? `<button data-rename-group="${esc(group)}" aria-label="Rename ${esc(group)}" onclick="openGroupEditor(this)">Rename</button>` : ""}
+      </div>
+      ${members.map(a => `<div class="lrow" data-account="${esc(a.id)}"><div class="lmain">
+        <label class="check"><input type="checkbox" data-select-account="${esc(a.id)}" ${selectedAccountIds.has(a.id) ? "checked" : ""}> ${esc(a.name)}</label>
+        ${a.tags?.length ? `<div class="chips">${tagsHtml(a.tags)}</div>` : ""}
+      </div></div>`).join("")}
+    </section>`;
+  }).join("");
 }
 
 function rootHtml() {
@@ -1097,7 +1141,7 @@ function notifyHtml() {
     <label class="check"><input type="checkbox" id="n-enabled" ${n.enabled ? "checked" : ""} data-original="${n.enabled}" onchange="$('#notifyCard').classList.toggle('off', !this.checked)"> Send notifications</label>
     <div class="hint">Off sends nothing on any channel. Issues still show under Issues.</div>
     ${n.groups.length ? `<div class="ngroups"><div class="h">Group</div><div class="h">Email to <span style="text-transform:none;font-weight:400">— comma-separated</span></div><div class="h">On</div>${rows}</div>`
-      : `<div class="hint">Give accounts a group (Edit an account) to send each group's notifications to its own addresses.</div>`}
+      : `<div class="hint">Assign accounts on the <a href="/groups" data-nav>Groups</a> page to set notification addresses by group.</div>`}
     <div class="hint">Accounts with no group${n.ungrouped ? ` (${n.ungrouped})` : ""}, and groups with no addresses, ${fallback}. To stop one account's notifications, edit the account.</div>
     ${emailNote}
     <div class="rowbtns"><button class="primary" data-op="save:notifications" onclick="saveNotify(this)">Save</button><button data-op="test-notify" onclick="testNotify(this)">Send test</button><span class="msg" role="status"></span></div>`;
@@ -1125,8 +1169,7 @@ function listHtml() {
 }
 
 function rowHtml(a) {
-  return `<input type="checkbox" data-select-account="${esc(a.id)}" aria-label="Select ${esc(a.name)}" ${selectedAccountIds.has(a.id) ? "checked" : ""}>
-    <div class="lmain"><b><a href="/accounts/${encodeURIComponent(a.id)}" data-nav>${esc(a.name)}</a></b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
+  return `<div class="lmain"><b><a href="/accounts/${encodeURIComponent(a.id)}" data-nav>${esc(a.name)}</a></b> <span class="muted">${esc(a.site)}</span>${tagsHtml(a.tags)}
       ${(a.sharesSignInWith || []).length ? `<span class="muted small"> · same sign-in as ${esc(a.sharesSignInWith.join(", "))}</span>` : ""}
       <div class="path" title="${esc(a.example)}">${esc(a.relative)}</div></div>
     <button onclick="editInDrawer('${esc(a.id)}',this)">Edit</button>`;
@@ -1353,35 +1396,38 @@ function notificationDraftDirty() {
   return [...document.querySelectorAll("#notifyCard input[data-original]")].some(changed);
 }
 
-function openGroupEditor(btn, mode) {
-  if (["save:root", "save:notifications"].some(op => pending.has(op)))
-    return toast("Wait for Settings to finish saving.", "warn");
-  const rename = mode === "rename";
-  if (rename && notificationDraftDirty())
-    return toast("Save your notification edits before renaming a group.", "warn");
+function openGroupEditor(btn) {
+  const groupName = btn.dataset.renameGroup;
+  const rename = groupName !== undefined;
   const groups = settingsData.notifications.groups;
   const count = selectedAccountIds.size;
-  const hiddenCount = count - visibleAccountBoxes().filter(box => selectedAccountIds.has(box.dataset.selectAccount)).length;
+  const selected = settingsData.accounts.filter(a => selectedAccountIds.has(a.id));
+  const hiddenCount = count - visibleAccountBoxes().filter(box => box.checked).length;
   const options = groups.map(g => `<option value="group:${esc(g.name)}">${esc(g.name)}</option>`).join("");
-  const title = rename ? "Rename group" : "Move accounts to group";
   const fields = `<section class="editor-section">
-    ${rename ? "" : `<p>Moving ${count} selected account${count === 1 ? "" : "s"}${hiddenCount ? ` (${hiddenCount} hidden by the filter)` : ""}.</p>`}
-    <label for="groupChoice">${rename ? "Group" : "Destination group"}</label>
+    ${rename ? `<input type="hidden" id="groupChoice" value="group:${esc(groupName)}">` : `
+    <details><summary>${count} selected account${count === 1 ? "" : "s"}${hiddenCount ? ` (${hiddenCount} hidden by the filter)` : ""}</summary>
+      <ul>${selected.map(a => `<li>${esc(a.name)}</li>`).join("")}</ul>
+    </details>
+    <label for="groupChoice">Destination group</label>
     <select id="groupChoice" data-original="">
       <option value="">Choose a group</option>${options}
-      ${rename ? "" : '<option value="new">New group…</option><option value="ungrouped">Ungrouped</option>'}
-    </select>
+      <option value="new">New group…</option><option value="ungrouped">Ungrouped</option>
+    </select>`}
     <div id="groupNameField" ${rename ? "" : "hidden"}><label for="groupName">New group name</label>
-      <input type="text" id="groupName" data-original="" autocomplete="off">
+      <input type="text" id="groupName" value="${esc(groupName)}" data-original="${esc(groupName)}" autocomplete="off">
     </div>
     <p id="groupRouting" class="hint" role="status"></p>
   </section>`;
-  mountDrawer(btn, title, fields, rename ? "Rename group" : "Move accounts", "save:groups", `saveGroupChange(this, '${mode}')`);
+  const label = rename ? "Rename group" : "Move accounts";
+  mountDrawer(btn, rename ? `Rename “${groupName}”` : "Move accounts to group", fields, label, "save:groups", `saveGroupChange(this, ${rename})`);
   const update = () => updateGroupEditor(rename);
-  $("#groupChoice").addEventListener("change", update);
+  if (!rename) $("#groupChoice").addEventListener("change", update);
   $("#groupName").addEventListener("input", update);
   update();
-  $("#groupChoice").focus();
+  const focus = $(rename ? "#groupName" : "#groupChoice");
+  focus.focus();
+  if (rename) focus.select();
 }
 
 function groupEditorValues() {
@@ -1393,8 +1439,7 @@ function groupEditorValues() {
 function groupMoveDestination(values) {
   if (values.choice === "ungrouped") return "";
   if (values.existing) return values.existing;
-  if (values.choice !== "new" || !values.name) return undefined;
-  return settingsData.notifications.groups.find(g => g.name.toLowerCase() === values.name.toLowerCase())?.name ?? values.name;
+  if (values.choice === "new" && values.name) return values.name;
 }
 
 function groupEmailSummary(name) {
@@ -1417,17 +1462,19 @@ function updateGroupEditor(rename) {
     $("#editor-save").disabled = !values.existing || !values.name || values.name === values.existing;
     hint.textContent = values.existing ? `All member accounts will use the new group name. Notification settings carry over. ${groupEmailSummary(values.existing)}` : "";
   } else {
-    $("#editor-save").disabled = destination === undefined;
+    const alreadyExists = values.choice === "new" && settingsData.notifications.groups
+      .some(g => g.name.toLowerCase() === values.name.toLowerCase());
+    $("#editor-save").disabled = destination === undefined || alreadyExists;
     const muted = settingsData.accounts.filter(a => selectedAccountIds.has(a.id) && a.notify === false).length;
-    hint.textContent = destination === undefined ? "" : groupEmailSummary(destination)
+    hint.textContent = alreadyExists ? "That group already exists. Choose it from the destination list."
+      : destination === undefined ? "" : groupEmailSummary(destination)
       + (muted ? ` ${muted} selected account${muted === 1 ? " has" : "s have"} notifications turned off and will stay muted.` : "");
   }
 }
 
-async function saveGroupChange(btn, mode) {
+async function saveGroupChange(btn, rename) {
   if (busy(btn)) return;
   const values = groupEditorValues();
-  const rename = mode === "rename";
   const group = groupMoveDestination(values);
   const count = selectedAccountIds.size;
   const change = rename ? { renameGroup: { from: values.existing, to: values.name } }
@@ -1440,7 +1487,11 @@ async function saveGroupChange(btn, mode) {
   });
   if (error) return setMsg(drawer, `<span class="s-broken">${esc(error)}</span>`);
   if (!rename) selectedAccountIds.clear();
-  refreshSettingsList();
+  $("#groupList").innerHTML = groupListHtml();
+  applyFilter();
+  const renamed = rename ? document.querySelector(`[data-rename-group="${CSS.escape(values.name)}"]`) : null;
+  drawerTrigger = renamed && !renamed.closest("[hidden]") ? renamed : $("#groupFilter");
+  closeDrawer();
   toast(rename ? `Renamed “${values.existing}” to “${values.name}”.`
     : `Moved ${count} account${count === 1 ? "" : "s"} to ${group ? `“${group}”` : "Ungrouped"}.`);
 }
@@ -1484,7 +1535,6 @@ function refreshSettingsList(id) {
     notifications.innerHTML = notifyHtml();
     notifications.classList.toggle("off", !settingsData.notifications.enabled);
   }
-  $("#renameGroup").disabled = !settingsData.notifications.groups.length;
   applyFilter();
   const row = document.querySelector(`[data-account="${CSS.escape(id)}"]`);
   if (row && !row.hidden && row.style.display !== "none") {
@@ -1551,35 +1601,50 @@ async function saveRoot(btn) {
 
 function applyFilter() {
   const rows = [...document.querySelectorAll("[data-account]")];
-  const q = settingsFilter.trim().toLowerCase();
+  const groupPage = $("#groupList");
+  const q = (groupPage ? groupFilter : settingsFilter).trim().toLowerCase();
   let shown = 0;
   for (const row of rows) {
     const a = settingsData.accounts.find(x => x.id === row.dataset.account);
-    const hit = !q || [a.name, a.id, a.site, a.group || "", ...(a.tags || []), a.folder, a.fileName, a.relative].some(v => String(v).toLowerCase().includes(q));
+    const fields = [a.name, a.id, a.site, a.group || (groupPage ? "Ungrouped" : ""), ...(a.tags || [])];
+    if (!groupPage) fields.push(a.folder, a.fileName, a.relative);
+    const hit = !q || fields.some(v => String(v).toLowerCase().includes(q));
     row.style.display = hit ? "" : "none";
     if (hit) shown++;
   }
   for (const head of document.querySelectorAll("#acctList .lhead"))
     head.style.display = rows.some(r => r.dataset.inGroup === head.dataset.group && r.style.display !== "none") ? "" : "none";
+  if (groupPage) {
+    const sections = [...groupPage.querySelectorAll("[data-group-section]")];
+    for (const section of sections)
+      section.hidden = !!q && !section.dataset.groupSection.toLowerCase().includes(q)
+        && ![...section.querySelectorAll("[data-account]")].some(row => row.style.display !== "none");
+    $("#noGroupMatch").hidden = !sections.length || sections.some(section => !section.hidden);
+  }
   const c = $("#acctCount");
   if (c) c.textContent = q ? `${shown} of ${rows.length} accounts` : `${rows.length} account${rows.length === 1 ? "" : "s"}`;
   syncAccountSelection();
 }
 
-function visibleAccountBoxes() {
-  return [...document.querySelectorAll("#acctList [data-select-account]")]
+function visibleAccountBoxes(container = $("#groupList")) {
+  return [...container.querySelectorAll("[data-select-account]")]
     .filter(box => box.closest("[data-account]").style.display !== "none");
 }
 
 function syncAccountSelection() {
   const toggle = $("#selectVisibleAccounts");
   if (!toggle) return;
-  const visible = visibleAccountBoxes();
-  const checked = visible.filter(box => selectedAccountIds.has(box.dataset.selectAccount)).length;
+  const setToggle = (checkbox, visible) => {
+    const checked = visible.filter(box => box.checked).length;
+    checkbox.disabled = !visible.length;
+    checkbox.checked = visible.length > 0 && checked === visible.length;
+    checkbox.indeterminate = checked > 0 && checked < visible.length;
+    return checked;
+  };
+  const checked = setToggle(toggle, visibleAccountBoxes());
+  for (const checkbox of document.querySelectorAll("[data-select-group]"))
+    setToggle(checkbox, visibleAccountBoxes(checkbox.closest("[data-group-section]")));
   const count = selectedAccountIds.size;
-  toggle.disabled = !visible.length;
-  toggle.checked = visible.length > 0 && checked === visible.length;
-  toggle.indeterminate = checked > 0 && checked < visible.length;
   $("#selectedAccountsCount").textContent = `${count} selected${count > checked ? ` (${count - checked} hidden by filter)` : ""}`;
   $("#moveAccounts").disabled = !count;
   $("#clearAccountSelection").hidden = !count;
@@ -1587,20 +1652,20 @@ function syncAccountSelection() {
 
 function clearAccountSelection() {
   selectedAccountIds.clear();
-  document.querySelectorAll("#acctList [data-select-account]").forEach(box => box.checked = false);
+  document.querySelectorAll("#groupList [data-select-account]").forEach(box => box.checked = false);
   syncAccountSelection();
-  $("#acctFilter").focus();
+  $("#groupFilter").focus();
 }
 
 document.addEventListener("change", e => {
   const box = e.target;
-  if (box.id === "selectVisibleAccounts") {
-    for (const row of visibleAccountBoxes()) {
+  if (box.id === "selectVisibleAccounts" || box.hasAttribute("data-select-group")) {
+    for (const row of visibleAccountBoxes(box.closest("[data-group-section]") || $("#groupList"))) {
       row.checked = box.checked;
       if (row.checked) selectedAccountIds.add(row.dataset.selectAccount);
       else selectedAccountIds.delete(row.dataset.selectAccount);
     }
-  } else if (box.matches("#acctList [data-select-account]")) {
+  } else if (box.matches("#groupList [data-select-account]")) {
     if (box.checked) selectedAccountIds.add(box.dataset.selectAccount);
     else selectedAccountIds.delete(box.dataset.selectAccount);
   } else return;
@@ -1676,8 +1741,9 @@ function suggestFolders(value) {
 }
 
 document.addEventListener("input", e => {
-  if (e.target.id !== "acctFilter") return;
-  settingsFilter = e.target.value;
+  if (e.target.id === "acctFilter") settingsFilter = e.target.value;
+  else if (e.target.id === "groupFilter") groupFilter = e.target.value;
+  else return;
   applyFilter();
 });
 document.addEventListener("keydown", e => {
@@ -1713,12 +1779,13 @@ async function render({ focusSection = false } = {}) {
   });
   try {
     const html = p.startsWith("/accounts/") ? await renderAccount(decodeURIComponent(p.split("/")[2]), new URLSearchParams(location.search).has("assist"))
-      : p === "/review" ? await renderReview() : p === "/receipts" ? await renderReceipts() : p === "/issues" ? await renderIssues() : p === "/settings" ? await renderSettings() : await renderDashboard();
+      : p === "/review" ? await renderReview() : p === "/receipts" ? await renderReceipts() : p === "/issues" ? await renderIssues()
+      : p === "/groups" ? await renderGroups() : p === "/settings" ? await renderSettings() : await renderDashboard();
     const searchBox = ["dashSearch", "rcptSearch"].includes(document.activeElement?.id) ? document.activeElement.id : null;
     const focused = searchBox ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
     $("#main").innerHTML = html;
     markPending();
-    if (p === "/settings") {
+    if (p === "/settings" || p === "/groups") {
       applyFilter();
       if (focusSection) focusSettingsSection();
     }
@@ -1728,8 +1795,8 @@ async function render({ focusSection = false } = {}) {
     if (focused && $("#" + searchBox)) { const box = $("#" + searchBox); box.focus(); box.setSelectionRange(...focused); }
   } catch (e) { $("#main").innerHTML = `<div class="issue"><b>Couldn't load</b>${esc(e.message)}</div>`; }
   refreshBadges();
-  // The settings page isn't refreshed on a timer, so it never wipes what you're typing.
-  if (p !== "/settings") timer = setTimeout(renderUnlessMenuOpen, document.querySelector("[disabled]") ? 3000 : 30000);
+  // Keep drafts and selections intact on editable pages.
+  if (p !== "/settings" && p !== "/groups") timer = setTimeout(renderUnlessMenuOpen, document.querySelector("[disabled]") ? 3000 : 30000);
 }
 /** A refresh would close an open menu under the pointer: wait until it's closed. */
 function renderUnlessMenuOpen() {
