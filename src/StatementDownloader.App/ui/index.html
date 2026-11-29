@@ -172,6 +172,8 @@
   .arow:first-child { border-top: 0; }
   .arow .c-name a { font-weight: 600; color: inherit; text-decoration: none; }
   .arow .c-name a:hover { text-decoration: underline; }
+  .arow .account-tags { margin-top: 4px; gap: 4px; }
+  .arow .account-tags .tag { margin-left: 0; overflow-wrap: anywhere; }
   .status-label { display: inline-block; padding: 2px 8px; border-radius: 8px; font-size: var(--fs-small); font-weight: 600; overflow-wrap: anywhere; }
   .status-label.ok, .rstate.refund { background: var(--ok-surface); color: var(--ok); }
   .status-label.warn, .rstate.pending { background: var(--warn-surface); color: var(--warn); }
@@ -246,6 +248,9 @@
   .order { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; }
   .order .ohead { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
   .order .retailer { background: var(--chip); color: var(--chip-text); padding: 2px 8px; border-radius: 8px; font-weight: 600; overflow-wrap: anywhere; }
+  .order .retailer[data-retailer="amazon" i] { background: #414952; color: #fff; }
+  .order .retailer[data-retailer="lowes" i] { background: #244d7b; color: #fff; }
+  .order .retailer[data-retailer="home-depot" i] { background: #a2441d; color: #fff; }
   .order .num { font-family: var(--mono); font-size: var(--fs-small); color: var(--muted); }
   .order .tot { margin-left: auto; font-weight: 700; font-size: var(--fs-section); font-variant-numeric: tabular-nums; }
   .order .ropen { font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
@@ -499,7 +504,10 @@ function accountRow(a) {
   const mode = a.signIn && a.signIn.mode !== "own" ? `<span class="mode ${a.signIn.mode}" title="${esc(a.signIn.detail)}">${a.signIn.mode === "every-time" ? "you sign in" : "remembered"}</span>` : "";
   const words = [a.name, a.id, a.site, a.group, a.folder, a.kind, ...(a.tags || [])].filter(Boolean).join(" ").toLowerCase();
   return `<div class="arow" data-search="${esc(words)}">
-    <div class="c-name"><span class="dot ${tone}"></span><a href="/accounts/${a.id}" data-nav title="${esc(a.signIn?.title || "")}: ${esc(a.signIn?.detail || "")}">${esc(a.name)}</a>${mode}</div>
+    <div class="c-name">
+      <span class="dot ${tone}"></span><a href="/accounts/${a.id}" data-nav title="${esc(a.signIn?.title || "")}: ${esc(a.signIn?.detail || "")}">${esc(a.name)}</a>${mode}
+      ${a.tags?.length ? `<div class="chips account-tags" role="group" aria-label="Tags">${tagsHtml(a.tags)}</div>` : ""}
+    </div>
     <div class="c-latest">${a.kind === "receipt" ? latestOrderHtml(a) : d ? `${day(d.date)} · ${money(d.amount)}${fresh ? `<span class="new">NEW</span>` : ""} <button class="linkbtn" onclick="openDoc('${d.id}')" title="Open the PDF">Open</button>`
       : `<span class="muted">No ${esc(a.kind)}s yet</span>`}</div>
     <div class="c-status"><span class="status-label ${tone}">${esc(text)}</span><div class="sub">${a.lastCheckedUtc ? `Checked ${ago(a.lastCheckedUtc)}` : "Not checked yet"}${a.missing ? ` · <a href="/accounts/${a.id}" data-nav>${a.missing} missing</a>` : ""}</div></div>
@@ -923,7 +931,7 @@ function orderHtml(o) {
     o.tax ? `tax ${money(o.tax)}` : "", o.refunded ? `refunded −${money(o.refunded)}` : "",
     (o.charges || []).length ? `charged ${o.charges.map(c => `${money(c.amount)} on ${day(c.date)}`).join(", ")}` : ""].filter(Boolean).join(" · ");
   return `<div class="order" data-search="${esc(words)}" data-items="${o.items.length}" data-total="${o.total}" data-refunded="${o.refunded}">
-    <div class="ohead"><b>${day(o.date)}</b><span class="retailer">${esc(source)}</span><span class="num">${esc(o.orderNumber)}</span>
+    <div class="ohead"><b>${day(o.date)}</b><span class="retailer" data-retailer="${esc(o.retailerId)}">${esc(source)}</span><span class="num">${esc(o.orderNumber)}</span>
       ${o.retailer && o.showAccount ? `<span class="sub">Account: ${esc(o.account)}</span>` : ""}
       ${status ? `<span class="rstate ${status[0]}">${status[1]}</span>` : ""}
       ${o.detailsPending ? '<span class="rstate pending">Details pending</span>' : ""}

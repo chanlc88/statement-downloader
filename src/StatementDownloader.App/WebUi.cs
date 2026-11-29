@@ -133,6 +133,7 @@ public static class WebUi
             var sources = receiptAccounts.ToDictionary(a => a.Id, a => new
             {
                 a.DisplayName,
+                a.Site,
                 Retailer = s.Sites.GetValueOrDefault(a.Site)?.DisplayName
                     .Replace(" (order receipts)", "", StringComparison.Ordinal)
                     .Replace(" (receipts)", "", StringComparison.Ordinal),
@@ -162,7 +163,7 @@ public static class WebUi
                     return new
                     {
                         o.Id, o.AccountId, account = source?.DisplayName ?? o.AccountId,
-                        retailer = source?.Retailer, showAccount = source?.ShowAccount ?? false,
+                        retailer = source?.Retailer, retailerId = source?.Site, showAccount = source?.ShowAccount ?? false,
                         o.OrderNumber, date = o.OrderDate,
                         o.Subtotal, o.Shipping, o.Discount, o.Tax, o.Total, refunded = o.RefundTotal, o.Card, o.Job, o.Status, o.Charges, o.Refunds, o.DetailsPending,
                         hasFile = o.Path is not null, o.Backfilled, o.FirstSeenUtc,
