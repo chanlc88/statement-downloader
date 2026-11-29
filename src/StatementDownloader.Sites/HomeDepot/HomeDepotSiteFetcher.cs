@@ -33,6 +33,7 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     private const int MaxPages = 20;
 
     private const string OrderLinks = "a[href*='/myaccount/order-details']";
+    private const string HistoryLoading = "[data-testid=tp-skeleton-loader]";
     private const string UserField = ":is(input[type=email], input[autocomplete=username], input[name*=email i], input[id*=email i], input[id*=user i]):not([type=hidden]):visible";
     private const string PasswordField = "input[type=password]:visible";
 
@@ -66,13 +67,15 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
         if (!page.Url.Contains("/myaccount/purchase-history", StringComparison.OrdinalIgnoreCase))
             await page.GotoAsync(StartUrl, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = 60_000 });
         await WaitForPageReadyAsync(page, ct);
+        await ReadSettledRowsAsync(page);
+        if (!await GoToPageAsync(page, 1, ct)) throw new SiteLayoutException("Purchase History did not open.");
 
         var listed = new List<HdListed>();
         for (var n = 1; n <= MaxPages; n++)
         {
             ct.ThrowIfCancellationRequested();
+            var rows = await ReadSettledRowsAsync(page);
             if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-purchase-history-{n}");
-            var rows = await ReadRowsAsync(page);
             listed.AddRange(rows.Select(HomeDepotParsers.ParseRow).OfType<HdListed>().Select(l => l with { Page = n }));
             if (!await GoToPageAsync(page, n + 1, ct)) break;
         }
@@ -114,17 +117,21 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     /// <summary>Shows page <paramref name="n"/> of Purchase History; false when there's no such page.</summary>
     private static async Task<bool> GoToPageAsync(IPage page, int n, CancellationToken ct)
     {
-        var button = page.Locator($"button:is([aria-label='Go to Page {n}'], [aria-label='Page {n}'])").First;
+        var current = page.Locator("button[aria-current=true][aria-label^='Page ']:visible").First;
+        if (await current.IsVisibleAsync() && await current.GetAttributeAsync("aria-label") == $"Page {n}") return true;
+        var button = page.Locator($"button[aria-label='Go to Page {n}']:visible").First;
+        if (n == 1 && !await current.IsVisibleAsync() && !await button.IsVisibleAsync()) return true; // A single page has no pager.
         try { await button.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible, Timeout = 5_000 }); }
         catch (TimeoutException) { return false; }
-        var first = (await ReadRowsAsync(page)).FirstOrDefault()?.Href;
+        var before = (await ReadRowsAsync(page)).Select(r => r.Href).ToArray();
         await button.ClickAsync();
-        // The table is redrawn in place, empty while it loads: wait until it shows a different first row.
+        // The page indicator can update before the purchase rows change.
         for (var i = 0; i < 40; i++)
         {
             await Task.Delay(500, ct);
             var shown = await ReadRowsAsync(page);
-            if (shown.Length > 0 && shown[0].Href != first) return true;
+            if (shown.Length > 0 && !shown.Select(r => r.Href).SequenceEqual(before)
+                && await current.IsVisibleAsync() && await current.GetAttributeAsync("aria-label") == $"Page {n}") return true;
         }
         throw new SiteLayoutException($"Purchase History did not switch to page {n}.");
     }
@@ -134,29 +141,51 @@ public sealed class HomeDepotSiteFetcher : PlaywrightSiteFetcher, IDescribedSite
     /// </summary>
     private async Task OpenDetailsAsync(IPage page, HdListed listed, SiteContext ctx, CancellationToken ct)
     {
-        await page.GotoAsync(StartUrl, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = 60_000 });
-        await WaitForPageReadyAsync(page, ct);
+        if (!page.Url.Contains("/myaccount/purchase-history", StringComparison.OrdinalIgnoreCase))
+        {
+            await page.GotoAsync(StartUrl, new PageGotoOptions { WaitUntil = WaitUntilState.Load, Timeout = 60_000 });
+            await WaitForPageReadyAsync(page, ct);
+        }
         if (await HasSignInFormAsync(page, ct) || await HasHumanCheckAsync(page))
             throw new SiteLayoutException("Home Depot asked to sign in again. Choose Sign in now.");
-        for (var p = 2; p <= listed.Page; p++)
-            if (!await GoToPageAsync(page, p, ct)) throw new SiteLayoutException($"Purchase History has no page {p} now.");
-        // Let the page finish loading (its cells fill in after the rows appear) before opening a purchase from it.
-        await SettleAsync(page);
-        for (var i = 0; i < 30 && await page.Locator("[data-testid=tp-skeleton-loader]").First.IsVisibleAsync(); i++) await Task.Delay(500, ct);
+        // Home Depot can restore the previously selected page after navigation. Wait for the
+        // history to render before deciding whether a page switch is needed.
+        await ReadSettledRowsAsync(page);
+        if (!await GoToPageAsync(page, listed.Page, ct)) throw new SiteLayoutException($"Purchase History has no page {listed.Page} now.");
+        var rows = await ReadSettledRowsAsync(page);
         if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-list-page-{listed.Page}-for-{listed.Key}");
-        var rows = await ReadRowsAsync(page);
         var index = Array.FindIndex(rows, row => row.Href == listed.Href);
         if (index < 0) index = Array.FindIndex(rows, row => HomeDepotParsers.SameHistoryPurchase(listed.Href, row.Href));
+        if (index < 0) index = Array.FindIndex(rows, row => HomeDepotParsers.MatchesHistoryCard(listed, row));
         if (index < 0)
             throw new SiteLayoutException("The purchase link changed since Purchase History was read.");
-        await page.Locator(OrderLinks).Nth(index).ClickAsync();
+        await page.Locator($"{OrderLinks}:visible").Nth(index).PressAsync("Enter");
         await page.WaitForURLAsync("**/order-details**", new PageWaitForURLOptions { Timeout = 30_000 });
+    }
+
+    private static async Task<HdRow[]> ReadSettledRowsAsync(IPage page)
+    {
+        try
+        {
+            await page.Locator($"{OrderLinks}:visible").First.WaitForAsync(new LocatorWaitForOptions { Timeout = 15_000 });
+            await page.Locator($"{HistoryLoading}:visible").First.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Hidden, Timeout = 15_000 });
+        }
+        catch (TimeoutException) { /* Keep rows that finished loading, including on a partly loaded page. */ }
+        return await ReadRowsAsync(page);
     }
 
     private static async Task<HdRow[]> ReadRowsAsync(IPage page) =>
         System.Text.Json.JsonSerializer.Deserialize<HdRow[]>(await page.EvaluateAsync<string>($$"""
-            () => JSON.stringify([...document.querySelectorAll("{{OrderLinks}}")]
-              .map(a => ({ href: a.href, text: (a.closest('tr') ?? a.closest('li') ?? a.parentElement?.parentElement ?? a).innerText })))
+            () => {
+              const visible = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+              return JSON.stringify([...document.querySelectorAll("{{OrderLinks}}")].filter(visible).map(a => {
+                // The compact layout's anchor is the purchase card. Its grandparent contains
+                // every purchase, so taking that text would give them all the last card's total.
+                const row = a.closest('tr') ?? a.closest('.card-edits') ?? a;
+                return { href: a.href, text: row.innerText,
+                  loading: [...row.querySelectorAll("{{HistoryLoading}}")].some(visible) };
+              }));
+            }
             """), JsonFile.Options) ?? [];
 
     private async Task<(FoundOrder? Order, bool PageError)> ReadDetailsAsync(IPage page, IBrowserContext browser, PagePdf pdf, SiteContext ctx, HdListed listed, CancellationToken ct)

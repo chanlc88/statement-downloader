@@ -86,6 +86,27 @@ public sealed class HomeDepotTests
     }
 
     [Fact]
+    public void A_loading_receipt_is_not_saved_even_if_a_placeholder_amount_is_visible()
+    {
+        var row = Row("33333-44444", "2026-10-03", "S", "Example job", "$0.00");
+        var loading = HomeDepotParsers.ParseRow(row with { Loading = true })!;
+        Assert.Null(HomeDepotParsers.FromHistory(loading));
+        var settled = HomeDepotParsers.ParseRow(row)!;
+        Assert.Equal(0m, HomeDepotParsers.FromHistory(settled)!.Total);
+    }
+
+    [Fact]
+    public void Finds_a_compact_card_by_its_displayed_number_if_its_link_has_no_number()
+    {
+        var row = Row("55555-66666", "2026-10-03", "S", "Example job", "$11.00");
+        row = row with { Href = row.Href.Replace("orderNumber=55555-66666", "orderNumber=undefined") };
+        var listed = HomeDepotParsers.ParseRow(row)!;
+        var refreshed = row with { Href = row.Href.Replace("index=0", "index=4") };
+        Assert.True(HomeDepotParsers.MatchesHistoryCard(listed, refreshed));
+        Assert.False(HomeDepotParsers.MatchesHistoryCard(listed, refreshed with { Href = refreshed.Href.Replace("2026-10-03", "2026-10-04") }));
+    }
+
+    [Fact]
     public void Reads_an_in_store_receipt()
     {
         var d = new HdDetails

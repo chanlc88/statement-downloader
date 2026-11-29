@@ -8,7 +8,7 @@ using StatementDownloader.Sites.Amazon;
 namespace StatementDownloader.Sites.HomeDepot;
 
 /// <summary>A Purchase History row: its link to Order Details and the row's text.</summary>
-public sealed record HdRow(string Href, string Text);
+public sealed record HdRow(string Href, string Text, bool Loading = false);
 
 /// <summary>A purchase as the Purchase History table lists it (an online order's rows put together, see <see cref="HomeDepotParsers.Group"/>).</summary>
 /// <param name="Key">The number SD records it under: the receipt or order number.</param>
@@ -62,6 +62,11 @@ public static class HomeDepotParsers
             && expected.GetValueOrDefault("transactionType") == actual.GetValueOrDefault("transactionType");
     }
 
+    // Some compact cards show the receipt number in the card, but still put "undefined" in the link.
+    public static bool MatchesHistoryCard(HdListed listed, HdRow row) =>
+        ParseRow(row) is { } current && current.Number == listed.Number
+        && (listed.Online || current.Date == listed.Date);
+
     /// <summary>
     /// Puts an online order's rows together. Purchase History lists an online order once for each
     /// money movement (the order, each return, a later charge), and each row opens the same order:
@@ -106,7 +111,7 @@ public static class HomeDepotParsers
         decimal? total = amounts.Count > 0 ? AmazonParsers.ParseMoney(amounts[^1].Value) : null;
         var job = CleanJob(q.GetValueOrDefault("POJobName"));
         var signature = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{total}|{q.GetValueOrDefault("transactionType")}"))))[..16];
-        return new(number, number, date.Value, total, job, row.Href, signature);
+        return new(number, number, date.Value, total, job, row.Href, signature) { TotalsComplete = !row.Loading };
     }
 
     /// <summary>The facts available without opening Order Details. Online totals are gross of refunds.</summary>
