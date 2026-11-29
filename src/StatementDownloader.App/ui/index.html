@@ -159,14 +159,14 @@
 
   /* Accounts overview: a summary, then one compact row per account. */
   .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-  .tile { display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; color: inherit; text-decoration: none; }
+  .tile { display: block; background: var(--tile-fill); border: 1px solid transparent; border-radius: 10px; padding: 10px 16px; color: var(--on-status-strong); text-decoration: none; }
   a.tile:hover { text-decoration: underline; }
+  .tile .tile-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
   .tile .n { font-size: 1.5rem; font-weight: 700; line-height: 1.2; }
-  .tile .l { font-size: var(--fs-small); color: var(--muted); }
-  .tile .who { font-size: var(--fs-small); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .tile-icon { flex: none; width: 18px; height: 18px; }
+  .tile .l { font-size: var(--fs-small); }
+  .tile .who { font-size: var(--fs-small); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile.bad { --tile-fill: var(--bad-strong); } .tile.warn { --tile-fill: var(--warn-strong); } .tile.ok { --tile-fill: var(--ok-strong); }
-  .tile:is(.bad, .warn, .ok) { background: var(--tile-fill); border-color: transparent; color: var(--on-status-strong); }
-  .tile:is(.bad, .warn, .ok) :is(.l, .who) { color: inherit; }
   .arow { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) minmax(0, 1.6fr) auto; gap: 14px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); }
   .arow:first-child { border-top: 0; }
   .arow .c-name a { font-weight: 600; color: inherit; text-decoration: none; }
@@ -516,8 +516,14 @@ function summaryHtml(accounts) {
   const fresh = accounts.filter(a => a.newThisWeek);
   const count = (list, f) => list.reduce((n, a) => n + f(a), 0);
   const names = list => esc(list.map(a => a.name).join(", "));
-  const tile = (n, label, tone, who, href) => `<${href ? `a href="${href}" data-nav` : "div"} class="tile ${n ? tone : ""}">
-      <div class="n">${n}</div><div class="l">${label}</div><div class="who" title="${who}">${who || "&nbsp;"}</div></${href ? "a" : "div"}>`;
+  const icons = {
+    bad: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5m0 3.5h.01"/>',
+    warn: '<rect x="5" y="5" width="14" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="m9 13 2 2 4-4"/>',
+    ok: '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10l-7-7Z"/><path d="M13 3v7h7M8 15l2 2 4-4"/>',
+  };
+  const tile = (n, label, tone, who, href) => `<${href ? `a href="${href}" data-nav` : "div"} class="tile ${tone}">
+      <div class="tile-top"><div class="n">${n}</div><svg class="tile-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${icons[tone]}</svg></div>
+      <div class="l">${label}</div><div class="who" title="${who}">${who || "&nbsp;"}</div></${href ? "a" : "div"}>`;
   const reviewCount = count(review, a => a.pendingReview), freshCount = count(fresh, a => a.newThisWeek);
   const tiles = `<div class="summary">
     ${tile(needs.length, needs.length === 1 ? "account needs you" : "accounts need you", "bad", names(needs), null)}
