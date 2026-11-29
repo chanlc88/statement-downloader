@@ -1047,15 +1047,18 @@ function quietBar(a, gaps, busy) {
   return `<div class="card gapbar">${what}${why}${last}</div>`;
 }
 
-function signInsHtml(signIns) {
+function signInsHtml(signIns, id) {
   if (!signIns.length) return `<div class="empty">No sign-ins yet.</div>`;
   const machines = new Set(signIns.map(e => e.machine)).size > 1;
+  const failed = signIns.filter(e => !e.succeeded).length;
+  const remove = e => e.succeeded ? "" : ` <button class="linkbtn" onclick="removeSignIn('${esc(id)}','${esc(e.atUtc)}',this)">Remove</button>`;
   const row = e => `<tr><td>${when(e.atUtc)}</td>
-    <td class="${e.succeeded ? "s-healthy" : "s-broken"}">${e.succeeded ? "Signed in" : esc(reasonText[e.reason] || e.reason)}${e.detail ? ` <span class="muted">${esc(splitDetail(e.detail)[0])}</span>` : ""}</td>
+    <td class="${e.succeeded ? "s-healthy" : "s-broken"}">${e.succeeded ? "Signed in" : esc(reasonText[e.reason] || e.reason)}${e.detail ? ` <span class="muted">${esc(splitDetail(e.detail)[0])}</span>` : ""}${remove(e)}</td>
     <td>${e.assisted ? "with you" : "on its own"}</td><td>${e.rememberedUntilUtc ? localDay(e.rememberedUntilUtc, true) : "–"}</td>${machines ? `<td>${esc(e.machine)}</td>` : ""}</tr>`;
   const head = `<tr><th>When</th><th>Result</th><th>How</th><th>Remembered until</th>${machines ? "<th>Computer</th>" : ""}</tr>`;
   const recent = signIns.slice(0, 6), older = signIns.slice(6);
-  return `<table>${head}${recent.map(row).join("")}</table>
+  const all = failed > 1 ? `<p class="sub" style="margin:0 0 8px">${failed} failed sign-ins · <button class="linkbtn" onclick="removeSignIn('${esc(id)}',null,this)">Remove all failed</button></p>` : "";
+  return `${all}<table>${head}${recent.map(row).join("")}</table>
     ${older.length ? `<details class="year" style="margin-top:10px"><summary><span class="muted">${older.length} earlier sign-in${older.length === 1 ? "" : "s"}</span></summary><table>${head}${older.map(row).join("")}</table></details>` : ""}`;
 }
 
@@ -1075,7 +1078,7 @@ async function renderAccount(id, assist) {
       <h3 class="section-title" id="account-history-title">${historyTitle}</h3>
       ${a.kind === "receipt" ? ordersByYearHtml(a, d.orders || []) : documentsHtml(a, d.documents, d.gaps)}
     </section>
-    <h3>Sign-ins</h3>${signInsHtml(d.signIns)}`;
+    <h3>Sign-ins</h3>${signInsHtml(d.signIns, a.id)}`;
 }
 
 /** A receipt account's orders by year, with the button that reads a whole year. */
@@ -2296,6 +2299,12 @@ async function clearHistory(btn) {
 const fill = (id, year, btn) => startRun(id, `fill${year ? `?year=${year}` : ""}`, "fill", btn);
 async function setQuiet(id, value, btn) {
   await working(btn, "Saving…", () => post(`/accounts/${encodeURIComponent(id)}/quiet-months?value=${value}`));
+  render();
+}
+async function removeSignIn(id, at, btn) {
+  if (!at && !confirm("Remove all failed sign-ins from this account's history? Successful ones stay.")) return;
+  const q = at ? `?at=${encodeURIComponent(at)}` : "";
+  await working(btn, "Removing…", () => post(`/accounts/${encodeURIComponent(id)}/sign-ins/remove-failed${q}`));
   render();
 }
 async function markGap(id, key, mark, btn) {

@@ -117,6 +117,12 @@ public interface IAuthStateStore
     Task SaveAsync(VendorAuthState state, CancellationToken ct = default);
     Task AppendEventAsync(AuthEvent evt, CancellationToken ct = default);
     Task<IReadOnlyList<AuthEvent>> GetEventsAsync(string? accountId = null, CancellationToken ct = default);
+
+    /// <summary>
+    /// Removes an account's failed sign-ins from the history: the one at <paramref name="atUtc"/>, or all of them
+    /// when it's null. Successful sign-ins and the account's sign-in state are kept. Returns how many were removed.
+    /// </summary>
+    Task<int> RemoveFailedEventsAsync(string accountId, DateTimeOffset? atUtc = null, CancellationToken ct = default);
 }
 
 public sealed class JsonAuthStateStore(AppPaths paths) : IAuthStateStore
@@ -144,5 +150,13 @@ public sealed class JsonAuthStateStore(AppPaths paths) : IAuthStateStore
     {
         var all = await JsonFile.ReadAsync<List<AuthEvent>>(EventsPath, ct) ?? [];
         return accountId is null ? all : all.Where(e => e.AccountId == accountId).ToList();
+    }
+
+    public async Task<int> RemoveFailedEventsAsync(string accountId, DateTimeOffset? atUtc = null, CancellationToken ct = default)
+    {
+        var removed = 0;
+        await JsonFile.UpdateAsync<List<AuthEvent>>(EventsPath, all =>
+            removed = all.RemoveAll(e => e.AccountId == accountId && !e.Succeeded && (atUtc is null || e.AtUtc == atUtc)), ct);
+        return removed;
     }
 }

@@ -265,6 +265,21 @@ public static class WebUi
             return Results.Ok();
         });
 
+        // Removes a failed sign-in from the account's history (?at=<its time>), or all its failed ones (no at).
+        write.MapPost("/accounts/{id}/sign-ins/remove-failed", async (string id, string? at, AppServices s, CancellationToken ct) =>
+        {
+            var account = s.Account(id);
+            DateTimeOffset? time = null;
+            if (!string.IsNullOrWhiteSpace(at))
+            {
+                if (!DateTimeOffset.TryParse(at, System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.RoundtripKind, out var t))
+                    return Results.BadRequest(new { error = "at must be a sign-in's time." });
+                time = t;
+            }
+            return Results.Ok(new { removed = await s.Auth.RemoveFailedEventsAsync(account.Id, time, ct) });
+        });
+
         // Where the account's documents start (yyyy-MM); empty clears it.
         write.MapPost("/accounts/{id}/expect-from", async (string id, string? from, AppServices s, CancellationToken ct) =>
         {
