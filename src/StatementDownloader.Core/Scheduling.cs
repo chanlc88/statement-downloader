@@ -155,8 +155,14 @@ public static class SchedulePlanner
             case ScheduleMode.Window:
                 {
                     var (start, end) = FixedWindow(account.Schedule.DayRange, today);
-                    if (account.Manual && lastDocumentDate >= start)
-                        return new(PlannedRun.None, SchedulePhase.InWindow, "document already on record", Expected: start);
+                    if (account.Manual && today >= start && lastDocumentDate is { } last)
+                    {
+                        // The window describes availability. The statement may have closed before it opened.
+                        var previousMonth = new DateOnly(start.Year, start.Month, 1).AddMonths(-1);
+                        var (_, previousEnd) = WindowStartingInMonth(account.Schedule.DayRange, previousMonth);
+                        if (last > previousEnd)
+                            return new(PlannedRun.None, SchedulePhase.InWindow, "document already on record", Expected: start);
+                    }
                     return InOrBeforeWindow(start, end, account.Manual ? start : null);
                 }
 
@@ -223,16 +229,19 @@ public static class SchedulePlanner
     /// <summary>The fixed day-of-month window containing <paramref name="today"/>, or the next one.</summary>
     public static (DateOnly Start, DateOnly End) FixedWindow((int From, int To) days, DateOnly today)
     {
-        static DateOnly Day(int y, int m, int d) => new(y, m, Math.Min(d, DateTime.DaysInMonth(y, m)));
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
         foreach (var monthStart in new[] { thisMonth.AddMonths(-1), thisMonth, thisMonth.AddMonths(1) })
         {
-            var start = Day(monthStart.Year, monthStart.Month, days.From);
-            var endMonth = days.To >= days.From ? monthStart : monthStart.AddMonths(1);
-            var end = Day(endMonth.Year, endMonth.Month, days.To);
+            var (start, end) = WindowStartingInMonth(days, monthStart);
             if (today <= end) return (start, end);
         }
         throw new InvalidOperationException("unreachable");
+    }
+    private static (DateOnly Start, DateOnly End) WindowStartingInMonth((int From, int To) days, DateOnly month)
+    {
+        static DateOnly Day(DateOnly month, int day) => new(month.Year, month.Month, Math.Min(day, DateTime.DaysInMonth(month.Year, month.Month)));
+        var endMonth = days.To >= days.From ? month : month.AddMonths(1);
+        return (Day(month, days.From), Day(endMonth, days.To));
     }
 }
 

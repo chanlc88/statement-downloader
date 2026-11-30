@@ -180,11 +180,14 @@ public sealed class DocumentFiler(string documentsRoot)
     /// <param name="identify">Reads a document on disk (its date, number and amount), so a file that
     /// already has the name and is the same statement (e.g. one the site regenerated, which differs
     /// by a few bytes) counts as already on disk instead of a clash.</param>
-    public async Task<FiledDocument> FileAsync(AccountConfig account, FoundDocument doc, CancellationToken ct = default, Func<string, DocumentIdentity?>? identify = null)
+    public async Task<FiledDocument> FileAsync(AccountConfig account, FoundDocument doc, CancellationToken ct = default, Func<string, DocumentIdentity?>? identify = null) =>
+        await FileWithHashAsync(account, doc, await HashAsync(doc.TempPath, ct), ct, identify);
+
+    internal async Task<FiledDocument> FileWithHashAsync(AccountConfig account, FoundDocument doc, string hash,
+        CancellationToken ct, Func<string, DocumentIdentity?>? identify = null)
     {
         var target = TargetPath(account, doc);
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
-        var hash = await HashAsync(doc.TempPath, ct);
 
         if (File.Exists(target))
         {

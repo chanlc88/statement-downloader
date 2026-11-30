@@ -449,6 +449,66 @@ public sealed class ReceiptFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Refresh_preserves_confirmed_lines_when_merchant_metadata_is_incomplete()
+    {
+        var (s, _, _) = Build();
+        using var services = s;
+        var account = s.Account("amazon");
+        var recorder = new ReceiptRecorder(s.Config.DocumentsRoot, s.Receipts);
+        var now = DateTimeOffset.UtcNow;
+        FoundItem paint = new("Paint", "Example Store", 1, 4m, "paint");
+        FoundItem gloves = new("Gloves", "Example Store", 1, 8m, "gloves");
+        FoundItem tape = new("Tape", "Example Store", 1, 2m, "tape");
+        var order = new FoundOrder
+        {
+            OrderNumber = "fixture-order", OrderDate = DateOnly.FromDateTime(now.DateTime),
+            Items = [paint, gloves, tape, tape],
+        };
+        var (_, initial) = await recorder.RecordAsync(account, order, now, false);
+        await s.Receipts.UpdateAsync(initial.Id, stored =>
+        {
+            foreach (var item in stored.Items) item.State = ItemState.Confirmed;
+        });
+
+        var (_, refreshed) = await recorder.RecordAsync(account, order with
+        {
+            Items = [paint with { ProductId = null }, gloves with { Seller = "Example Store, Inc." }, tape, tape],
+        }, now, false);
+
+        Assert.Equal(initial.Items.Select(i => i.Id), refreshed.Items.Select(i => i.Id));
+        Assert.Equal("paint", refreshed.Items[0].ProductId);
+        Assert.All(refreshed.Items, item => Assert.Equal(ItemState.Confirmed, item.State));
+    }
+
+    [Fact]
+    public async Task Failed_receipt_save_restores_the_previous_invoice()
+    {
+        var (s, _, _) = Build();
+        using var services = s;
+        var account = s.Account("amazon");
+        var recorder = new ReceiptRecorder(s.Config.DocumentsRoot, s.Receipts);
+        var now = DateTimeOffset.UtcNow;
+        var pdf = Path.Combine(_dir, "test-invoice.pdf");
+        var order = new FoundOrder
+        {
+            OrderNumber = "fixture-order", OrderDate = DateOnly.FromDateTime(now.DateTime),
+            InvoiceTempPath = pdf, Total = 4m,
+        };
+        await File.WriteAllTextAsync(pdf, "original invoice");
+        var (_, initial) = await recorder.RecordAsync(account, order, now, false);
+        await File.WriteAllTextAsync(pdf, "updated invoice");
+        // The invoice can move, but an existing directory prevents the JSON temp file from being written.
+        Directory.CreateDirectory(s.Paths.File("receipts.json.tmp"));
+
+        await Assert.ThrowsAnyAsync<Exception>(() => recorder.RecordAsync(account, order with { Total = 5m }, now, false));
+
+        var saved = Assert.Single(await s.Receipts.GetAsync(account.Id));
+        Assert.Equal(initial.Sha256, saved.Sha256);
+        Assert.Equal("original invoice", await File.ReadAllTextAsync(saved.Path!));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(saved.Path!)!, "*superseded*"));
+    }
+
+    [Fact]
     public async Task Receipt_merge_waits_for_an_in_progress_classification_write()
     {
         var (s, _, _) = Build();
@@ -475,7 +535,8 @@ public sealed class ReceiptFlowTests : IDisposable
         {
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var refresh = recorder.RecordAsync(account, order with { Tax = 1m }, now, false);
-            Assert.False(refresh.IsCompleted);
+            // Hold the writer beyond the old lock timeout. A second write should still be waiting.
+            Assert.NotSame(refresh, await Task.WhenAny(refresh, Task.Delay(TimeSpan.FromMilliseconds(2200))));
             release.SetResult();
             await classification;
             await refresh;

@@ -135,6 +135,22 @@ public sealed class ManualAccountTests : IDisposable
         Assert.DoesNotContain(await s.Notify.OpenIssuesAsync(), i => i.Key == TickRunner.DueIssueKey("card-a"));
     }
 
+    [Theory]
+    [InlineData("15-22", 11, 16, 11, 12, false)]
+    [InlineData("15-22", 11, 16, 10, 12, true)]
+    [InlineData("25-5", 12, 2, 11, 22, false)]
+    [InlineData("25-5", 12, 2, 10, 22, true)]
+    public void Fixed_window_accepts_a_statement_dated_before_it_opens(
+        string window, int month, int day, int documentMonth, int documentDay, bool expectedReminder)
+    {
+        var account = new AccountConfig { Manual = true, Schedule = new() { DayOfMonth = window } };
+        var now = new DateTimeOffset(2026, month, day, 12, 0, 0, TimeSpan.Zero);
+        var decision = SchedulePlanner.Decide(account, new(), null, new(), now, TimeZoneInfo.Utc,
+            lastDocumentDate: new DateOnly(2026, documentMonth, documentDay));
+
+        Assert.Equal(expectedReminder ? PlannedRun.FullCheck : PlannedRun.None, decision.Run);
+    }
+
     [Fact]
     public void An_interval_reminder_is_due_after_the_last_document_plus_the_interval()
     {
