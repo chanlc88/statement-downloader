@@ -44,12 +44,17 @@ documents:
 
 parse:
   require: 'Summary of Deposit Accounts'
-  # "Statement Period: 10/01/2026 - 10/30/2026 Statement Date: 10/30/2026"
+  # Since June 2026: "Statement Period: 10/01/2026 - 10/30/2026 Statement Date: 10/30/2026".
+  # Before (LendingClub's layout): "Statement Date: May 29, 2026", the full account number, and a
+  # summary line "... Charge = Balance <beginning> <deposits> <interest> <deductions> <charge> <ending>".
   date:
     - 'Statement Date: (\d{2}/\d{2}/\d{4})'
     - 'Statement Period: \d{2}/\d{2}/\d{4} - (\d{2}/\d{2}/\d{4})'
-  accountNumber: 'Account Number: X+(\d{4})'
-  amount: 'Ending Balance as of \d{2}/\d{2}/\d{2} (-?\$?[\d,]+\.\d{2})'
+    - 'Statement Date: ([A-Z][a-z]+ \d{1,2}, \d{4})'
+  accountNumber: 'Account Number: X*\d*(\d{4})\b'
+  amount:
+    - 'Ending Balance as of \d{2}/\d{2}/\d{2} (-?\$?[\d,]+\.\d{2})'
+    - 'Charge = Balance (?:-?[\d,]*\.\d{2} ){5}(-?[\d,]*\.\d{2})'
 
 # Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
 tests:
@@ -62,6 +67,15 @@ tests:
         + Deposits and Credits (1) 31.00 Ending Balance as of 10/30/26 1,031.00 Summary of Deposit
         Accounts Account Description Balance
       expect: { date: 2026-10-30, amount: 1031.00, accountNumber: '1234' }
+    - text: >-
+        A N OTHER 1 MAIN ST ANYTOWN GA 00000 Account Number: 5550001234 Statement Date: May 29, 2026
+        Page 1 of 3 ********************** High-Yield Savings 5550001234 ***********************
+        Date_Description__________________________________Amount_____________Balance 05/01 Balance
+        Forward -------------------------------------> 1,000.00 05/29 Interest Paid .31 1,000.31
+        Previous Statement Date: 04/30/26 Beginning Interest Service Ending Balance + Deposits + Paid -
+        Deductions- Charge = Balance 1,000.00 .00 .31 .00 .00 1,000.31 Statement from 05/01/26 thru
+        05/29/26 **************Summary of Deposit Accounts *************************************
+      expect: { date: 2026-05-29, amount: 1000.31, accountNumber: '1234' }
     - text: 'SYNCHRONY BANK New Balance as of 12/12/2026 $31.00'
       expect: null
   rows:
