@@ -70,7 +70,7 @@ public sealed class OrderRecord
 
 public sealed class ItemRecord
 {
-    public string Id { get; set; } = "";              // "<orderNumber>#<line>", stable across re-reads
+    public string Id { get; set; } = "";              // "<orderNumber>#<itemKey>", retained for uniquely matched items
     public string Title { get; set; } = "";
     public string? Seller { get; set; }
     public string? ProductId { get; set; }            // ASIN

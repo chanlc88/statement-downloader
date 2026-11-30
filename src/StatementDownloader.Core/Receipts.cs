@@ -200,6 +200,8 @@ public interface IReceiptStore
 {
     Task<IReadOnlyList<OrderRecord>> GetAsync(string? accountId = null, CancellationToken ct = default);
     Task SaveAsync(OrderRecord order, CancellationToken ct = default);
+    Task<TResult> MergeAsync<TResult>(string orderId, Func<OrderRecord?, Task<(OrderRecord Order, TResult Result)>> merge,
+        CancellationToken ct = default, Action? rollback = null);
     /// <summary>Changes one order as it is on file now (read and written under the file's lock). False when there's no such order.</summary>
     Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default);
 }
@@ -215,20 +217,66 @@ public sealed class JsonReceiptStore(AppPaths paths) : IReceiptStore
     }
 
     public Task SaveAsync(OrderRecord order, CancellationToken ct = default) =>
-        JsonFile.UpdateAsync<List<OrderRecord>>(FilePath, all =>
+        MergeAsync(order.Id, _ => Task.FromResult((order, true)), ct);
+
+    public Task<TResult> MergeAsync<TResult>(string orderId, Func<OrderRecord?, Task<(OrderRecord Order, TResult Result)>> merge,
+        CancellationToken ct = default, Action? rollback = null) =>
+        WriteAsync(async all =>
         {
-            var i = all.FindIndex(o => o.Id == order.Id);
+            var i = all.FindIndex(o => o.Id == orderId);
+            var (order, result) = await merge(i >= 0 ? all[i] : null);
             if (i >= 0) all[i] = order; else all.Add(order);
-        }, ct);
+            return result;
+        }, ct, rollback);
 
     public Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default) =>
-        JsonFile.UpdateAsync<List<OrderRecord>, bool>(FilePath, all =>
+        WriteAsync(all =>
         {
             var order = all.FirstOrDefault(o => o.Id == orderId);
-            if (order is null) return false;
+            if (order is null) return Task.FromResult(false);
             change(order);
-            return true;
+            return Task.FromResult(true);
         }, ct);
+
+    private async Task<TResult> WriteAsync<TResult>(Func<List<OrderRecord>, Task<TResult>> change,
+        CancellationToken ct, Action? rollback = null)
+    {
+        // Both the agent and CLI write receipts. Wait for the other writer to finish, while
+        // allowing the caller to cancel. Permission and other filesystem errors still surface.
+        Directory.CreateDirectory(paths.DataDir);
+        using var gate = await AcquireWriteLockAsync(ct);
+        var all = await JsonFile.ReadAsync<List<OrderRecord>>(FilePath, ct) ?? [];
+        try
+        {
+            var result = await change(all);
+            await JsonFile.WriteAsync(FilePath, all, ct);
+            return result;
+        }
+        catch (Exception writeError)
+        {
+            try { rollback?.Invoke(); }
+            catch (Exception rollbackError)
+            {
+                throw new AggregateException("Could not save the receipt or restore its invoice.", writeError, rollbackError);
+            }
+            throw;
+        }
+    }
+
+    private async Task<FileStream> AcquireWriteLockAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException ex) when (OperatingSystem.IsWindows()
+                ? (ex.HResult & 0xffff) is 32 or 33
+                : ex.HResult is 11 or 35)
+            {
+                await Task.Delay(100, ct);
+            }
+        }
+    }
 }
 
 public enum ReceiptOutcome { Added, Updated, Unchanged }
@@ -239,7 +287,23 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
     public async Task<(ReceiptOutcome Outcome, OrderRecord Order)> RecordAsync(AccountConfig account, FoundOrder found, DateTimeOffset now, bool backfilled, CancellationToken ct = default)
     {
         var id = OrderRecord.MakeId(account.Id, found.OrderNumber);
-        var existing = (await store.GetAsync(account.Id, ct)).FirstOrDefault(o => o.Id == id);
+        var hash = found.InvoiceTempPath is { } temp && File.Exists(temp) ? await DocumentFiler.HashAsync(temp, ct) : null;
+        Action? rollback = null;
+        string? temporaryBackup = null;
+        var result = await store.MergeAsync(id, existing => MergeOrderAsync(id, existing, account, found, now, backfilled,
+            hash, (undo, backup) => { rollback = undo; temporaryBackup = backup; }, ct), ct, rollback: () => rollback?.Invoke());
+        if (temporaryBackup is not null)
+        {
+            try { File.Delete(temporaryBackup); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* The receipt is already saved. */ }
+        }
+        return result;
+    }
+
+    private async Task<(OrderRecord Order, (ReceiptOutcome Outcome, OrderRecord Order) Result)> MergeOrderAsync(
+        string id, OrderRecord? existing, AccountConfig account, FoundOrder found, DateTimeOffset now, bool backfilled,
+        string? hash, Action<Action, string?> registerRollback, CancellationToken ct)
+    {
         var order = existing ?? new OrderRecord { Id = id, AccountId = account.Id, OrderNumber = found.OrderNumber, FirstSeenUtc = now, Backfilled = backfilled };
         var before = existing is null ? null : Fingerprint(existing);
         var wasPending = order.DetailsPending;
@@ -249,10 +313,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         // A failed detail refresh can confirm the new list signature, but must keep the last
         // complete amounts, items, payment information and PDF until a full read replaces them.
         if (found.DetailsPending && order.LastReadUtc != default)
-        {
-            await store.SaveAsync(order, ct);
-            return (wasPending ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated, order);
-        }
+            return (order, (wasPending ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated, order));
 
         order.OrderDate = found.OrderDate;
         order.Subtotal = found.Subtotal;
@@ -274,29 +335,72 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         }).ToList();
         order.Status = Receipts.StatusOf(found);
         if (!found.DetailsPending) order.LastReadUtc = now;
-        MergeItems(order, found);
+        MergeItems(order, found, existing is null);
         Allocation.Apply(order);
 
-        if (found.InvoiceTempPath is { } temp && File.Exists(temp))
-            await FileInvoiceAsync(account, order, temp, now, changed: existing is null || Fingerprint(order) != before, ct);
+        if (found.InvoiceTempPath is { } temp && hash is not null)
+            await FileInvoiceAsync(account, order, temp, hash, now, changed: existing is null || Fingerprint(order) != before, registerRollback, ct);
 
-        await store.SaveAsync(order, ct);
         var outcome = existing is null ? ReceiptOutcome.Added
             : wasPending == order.DetailsPending && Fingerprint(order) == before ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated;
-        return (outcome, order);
+        return (order, (outcome, order));
     }
 
-    /// <summary>Items by line: new lines are added, lines read before keep their state (classification comes later).</summary>
-    private static void MergeItems(OrderRecord order, FoundOrder found)
+    private static void MergeItems(OrderRecord order, FoundOrder found, bool newOrder)
     {
-        var old = order.Items.ToDictionary(i => i.Id);
+        var matches = new OrderItem?[found.Items.Count];
+        var used = new HashSet<OrderItem>();
+
+        static string? ProductId(string? id) => string.IsNullOrWhiteSpace(id) ? null : id.Trim();
+        static string Text(string? value) => (value ?? "").Trim().ToUpperInvariant();
+        static (string, string, int, decimal) Details(string title, string? seller, int quantity, decimal price) =>
+            (Text(title), Text(seller), Math.Max(1, quantity), price);
+
+        // A unique product ID survives seller and title changes. For repeats, preserve occurrence
+        // order only when the entire set of lines for that product still matches.
+        MatchGroups(i => ProductId(i.ProductId), f => ProductId(f.ProductId));
+
+        // Some refreshes omit a product link. Match on the remaining metadata, provided
+        // neither side gives us a contradictory product ID.
+        MatchGroups(i => (Text(i.Title), Text(i.Seller)), f => (Text(f.Title), Text(f.Seller)));
+
+        void MatchGroups<TKey>(Func<OrderItem, TKey> oldKey, Func<FoundItem, TKey> newKey)
+        {
+            var oldGroups = order.Items.Where(i => !used.Contains(i)).ToLookup(oldKey);
+            var newGroups = Enumerable.Range(0, found.Items.Count).Where(n => matches[n] is null)
+                .ToLookup(n => newKey(found.Items[n]));
+
+            foreach (var group in newGroups)
+            {
+                if (group.Key is null) continue;
+                var prior = oldGroups[group.Key].ToArray();
+                var current = group.ToArray();
+                if (prior.Length != current.Length) continue;
+
+                var pairs = prior.Zip(current, (old, n) => (Old: old, Index: n, New: found.Items[n])).ToArray();
+                if (pairs.Any(p => ProductId(p.Old.ProductId) is { } oldId
+                    && ProductId(p.New.ProductId) is { } newId && oldId != newId)) continue;
+                if (pairs.Length > 1 && pairs.Any(p =>
+                    Details(p.Old.Title, p.Old.Seller, p.Old.Quantity, p.Old.UnitPrice)
+                    != Details(p.New.Title, p.New.Seller, p.New.Quantity, p.New.UnitPrice))) continue;
+
+                foreach (var pair in pairs)
+                {
+                    matches[pair.Index] = pair.Old;
+                    used.Add(pair.Old);
+                }
+            }
+        }
+
         order.Items = found.Items.Select((f, n) =>
         {
-            var itemId = $"{order.OrderNumber}#{n + 1}";
-            var item = old.GetValueOrDefault(itemId) ?? new OrderItem { Id = itemId };
+            var item = matches[n];
+            // Keep existing keys for matched lines. Never reuse a removed line's key on a refresh:
+            // a browser tab or categorizer may still have a pending decision for that key.
+            item ??= new OrderItem { Id = newOrder ? $"{order.OrderNumber}#{n + 1}" : $"{order.OrderNumber}#{Guid.NewGuid():N}" };
             item.Title = f.Title;
             item.Seller = f.Seller;
-            item.ProductId = f.ProductId ?? item.ProductId;
+            item.ProductId = ProductId(f.ProductId) ?? item.ProductId;
             item.Quantity = Math.Max(1, f.Quantity);
             item.UnitPrice = f.UnitPrice;
             item.LineTotal = f.UnitPrice * item.Quantity;
@@ -311,36 +415,38 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
     /// the new one, marked superseded; otherwise the file on record stays as it is.
     /// </summary>
     /// <param name="changed">The order is new, or a re-read found something new on it.</param>
-    private async Task FileInvoiceAsync(AccountConfig account, OrderRecord order, string temp, DateTimeOffset now, bool changed, CancellationToken ct)
+    private async Task FileInvoiceAsync(AccountConfig account, OrderRecord order, string temp, string hash, DateTimeOffset now,
+        bool changed, Action<Action, string?> registerRollback, CancellationToken ct)
     {
-        var hash = await DocumentFiler.HashAsync(temp, ct);
         if (order.Path is not null && File.Exists(order.Path) && (order.Sha256 == hash || !changed)) { File.Delete(temp); return; }
-
-        if (order.Path is { } oldPath && File.Exists(oldPath))
-        {
-            var stem = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(oldPath)!, System.IO.Path.GetFileNameWithoutExtension(oldPath));
-            var superseded = $"{stem} (superseded {now:yyyy-MM-dd}){System.IO.Path.GetExtension(oldPath)}";
-            for (var n = 2; File.Exists(superseded); n++)
-                superseded = $"{stem} (superseded {now:yyyy-MM-dd} {n}){System.IO.Path.GetExtension(oldPath)}";
-            File.Move(oldPath, superseded);
-            File.Move(temp, oldPath);
-            order.Sha256 = hash;
-            return;
-        }
 
         var doc = new FoundDocument { TempPath = temp, DocumentDate = order.OrderDate, StatementNumber = order.OrderNumber, Amount = order.Total };
         var filer = new DocumentFiler(documentsRoot);
-        // A file already named for this order (its number is in the name) is this order's invoice,
-        // from before it was on record here: it's replaced, not kept beside as a "(2)".
         var target = filer.TargetPath(account, doc);
-        if (File.Exists(target) && System.IO.Path.GetFileName(target).Contains(order.OrderNumber, StringComparison.Ordinal))
+        var recorded = order.Path is { } path && File.Exists(path);
+        var previous = recorded ? order.Path
+            : File.Exists(target) && Path.GetFileName(target).Contains(order.OrderNumber, StringComparison.Ordinal) ? target : null;
+
+        if (previous is not null)
         {
-            File.Move(temp, target, overwrite: true);
-            order.Path = target;
+            var stem = Path.Combine(Path.GetDirectoryName(previous)!, Path.GetFileNameWithoutExtension(previous));
+            var ext = Path.GetExtension(previous);
+            var superseded = $"{stem} (superseded {now:yyyy-MM-dd}){ext}";
+            for (var n = 2; File.Exists(superseded); n++)
+                superseded = $"{stem} (superseded {now:yyyy-MM-dd} {n}){ext}";
+
+            var backup = recorded ? superseded : $"{previous}.{Guid.NewGuid():N}.bak";
+            File.Move(previous, backup);
+            registerRollback(() => File.Move(backup, previous, overwrite: true), recorded ? null : backup);
+            File.Move(temp, previous);
+            order.Path = previous;
             order.Sha256 = hash;
             return;
         }
-        var filed = await filer.FileAsync(account, doc, ct);
+
+        var filed = await filer.FileWithHashAsync(account, doc, hash, ct);
+        if (filed.Outcome != FileOutcome.AlreadyOnDisk)
+            registerRollback(() => File.Delete(filed.Path), null);
         order.Path = filed.Path;
         order.Sha256 = filed.Sha256;
     }

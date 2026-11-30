@@ -247,7 +247,7 @@ public sealed class ReceiptClassifier(AppConfig config, IReceiptStore store, IRe
     /// <summary>At most this many items per categorizer call.</summary>
     public const int BatchSize = 100;
 
-    /// <summary>"&lt;account&gt;:&lt;order&gt;#&lt;line&gt;", unique across stores.</summary>
+    /// <summary>"&lt;account&gt;:&lt;order&gt;#&lt;itemKey&gt;", unique across stores.</summary>
     public static string ItemKey(OrderRecord order, OrderItem item) => $"{order.AccountId}:{item.Id}";
 
     /// <summary>The order id and item id in an item key.</summary>

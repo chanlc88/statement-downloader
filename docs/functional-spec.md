@@ -517,7 +517,10 @@ statements; SD doesn't sign in*) is never signed in to, checked or filled by SD:
 
 - SD still learns its schedule from the documents on record. When one is due (its
   window is open, or it's late), one heads-up says so; bringing in the new document
-  resolves it. Missing documents are listed as usual, without Fill buttons.
+  resolves it. A fixed monthly window treats a document dated after the
+  previous window closed as current, even if it predates the opening day. An interval is measured from the
+  newest document date, or is due immediately if there is no history. Missing
+  documents are listed as usual, without Fill buttons.
 - **Import a PDF** on the account's page (or `POST /api/accounts/{id}/import-pdf` with
   the PDF as the body) reads it with the account's recipe, refuses one that isn't that
   site's, or whose account number belongs to another account on the same login, then

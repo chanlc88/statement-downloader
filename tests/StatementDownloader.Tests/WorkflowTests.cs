@@ -57,6 +57,26 @@ public sealed class WorkflowTests : IDisposable
 
     private static async Task<DocumentRecord> Reload(AppServices s, DocumentRecord doc) => (await s.Documents.GetAsync("water")).Single(d => d.Id == doc.Id);
 
+    [Fact]
+    public async Task New_action_runs_on_the_first_import_after_it_is_configured()
+    {
+        using var s = Services(Echo("existing", "existing"));
+        var account = s.Account("water");
+        var prior = await AddDoc(s);
+        await s.Actions.RunPendingAsync(account);
+
+        using var changed = Services(Echo("existing", "existing"), Echo("added", "added"));
+        var temp = Path.Combine(_dir, "incoming.pdf");
+        await File.WriteAllTextAsync(temp, "new statement");
+        var result = await changed.Ticks.UnderRunLockAsync(() => changed.Ticks.ImportAsync(changed.Account("water"),
+            new FoundDocument { TempPath = temp, DocumentDate = prior.DocumentDate.AddMonths(1) }), TimeSpan.Zero);
+
+        Assert.NotNull(result);
+        Assert.DoesNotContain((await Reload(changed, prior)).Actions, a => a.Key == "id:added");
+        var added = Assert.Single((await Reload(changed, result)).Actions, a => a.Key == "id:added");
+        Assert.True(added.Succeeded);
+    }
+
     // ---- approval goes through the run lock
 
     [Fact]

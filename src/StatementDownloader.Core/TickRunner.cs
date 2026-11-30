@@ -45,9 +45,9 @@ public sealed class TickRunner(
         {
             try
             {
-                var (estimate, _) = await EstimateAsync(account, ct);
+                var (estimate, docs) = await EstimateAsync(account, ct);
                 var state = await schedule.GetAsync(account.Id, ct);
-                var decision = SchedulePlanner.Decide(account, config.Schedule, estimate, state, clock.GetUtcNow(), zone, QuietMonths(account, state));
+                var decision = SchedulePlanner.Decide(account, config.Schedule, estimate, state, clock.GetUtcNow(), zone, QuietMonths(account, state), docs.MaxBy(d => d.DocumentDate)?.DocumentDate);
                 if (account.Manual)
                 {
                     // SD never signs in: it tells the person when a document is due instead.
@@ -286,10 +286,11 @@ public sealed class TickRunner(
         {
             var (estimate, docs) = await EstimateAsync(a, ct);
             var state = await schedule.GetAsync(a.Id, ct);
+            var last = docs.MaxBy(d => d.DocumentDate);
             var decision = a.Enabled
-                ? SchedulePlanner.Decide(a, config.Schedule, estimate, state, clock.GetUtcNow(), zone, QuietMonths(a, state))
+                ? SchedulePlanner.Decide(a, config.Schedule, estimate, state, clock.GetUtcNow(), zone, QuietMonths(a, state), last?.DocumentDate)
                 : new ScheduleDecision(PlannedRun.None, SchedulePhase.Quiet, "disabled");
-            list.Add(new(a, await auth.GetAsync(a.Id, ct), estimate, decision, docs.MaxBy(d => d.DocumentDate), docs.Count, issues.Where(i => i.AccountId == a.Id).ToList()));
+            list.Add(new(a, await auth.GetAsync(a.Id, ct), estimate, decision, last, docs.Count, issues.Where(i => i.AccountId == a.Id).ToList()));
         }
         return list;
     }
