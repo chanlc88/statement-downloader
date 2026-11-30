@@ -13,6 +13,7 @@ app, and each file's `tests:` samples run with `dotnet test`.
 | [fulton-county-water](fulton-county-water.yaml) | Fulton County, GA water & sewer (bills with a PDF online only) | 2026-11-29 |
 | [georgia-natural-gas](georgia-natural-gas.yaml) | Georgia Natural Gas, GA natural gas (a Chrome window) | 2026-11-29 |
 | [georgia-power](georgia-power.yaml) | Georgia Power, GA electric (a Chrome window; a human check that usually passes by itself) | 2026-11-20 |
+| [happen-bank](happen-bank.yaml) | Happen Bank (formerly LendingClub Bank) savings statements, current and previous year (a Chrome window; a code on new devices) | 2026-11-29 |
 | [citi](citi.yaml) | Citi credit card statements, last 24 months, several cards on one login (a Chrome window; a code on new devices) | 2026-11-28 |
 | [dekalb-water](dekalb-water.yaml) | DeKalb County, GA water & sewer | 2026-11-20 |
 | [republic-services](republic-services.yaml) | Republic Services, waste & recycling (a Chrome window; a human check that usually passes by itself) | 2026-11-20 |

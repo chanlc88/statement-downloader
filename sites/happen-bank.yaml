@@ -1,0 +1,69 @@
+# Happen Bank (happen.com) — LendingClub's bank, renamed Happen Bank in 2026. Savings and checking statements.
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: happen-bank
+name: Happen Bank (formerly LendingClub Bank)
+kind: statement
+region: US
+website: https://www.happen.com
+verified: 2026-11-29
+notes: >
+  Sign-in is at happen.com; banking itself is at banking.happen.com. Statements & Notices →
+  Account Statements lists one year's monthly statements ("October 30, 2026") with a download
+  button each; the YEAR card opens a choice of the years on offer (the current and previous year),
+  confirmed with Continue. The PDF doesn't print the bank's name, so it's recognised by its layout.
+  Written for a login with one deposit account: the statements page shows that account.
+
+signIn:
+  url: https://www.happen.com/auth/login
+  username: "form[data-login-form] input[name=email]"
+  password: "form[data-login-form] input[name=password]"
+  submit: "form[data-login-form] button[type=submit]"
+  signedIn: "[data-testid=user-menu]"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://banking.happen.com/statements
+    - click: ".statements-menu__card__item:has-text('Account Statements')"
+      timeout: 60s
+    - waitFor: "[data-testid=statement-download-button]"
+      timeout: 60s
+  years:
+    - click: ".action-card:has(.action-card__title:has-text('YEAR')) .action-card__body svg"
+    - click: "label:has(input[name=statement-year][value='{year}'])"
+      timeout: 5s
+    - click: ".statements-inner-container__year-modal button:has-text('Continue')"
+    - waitFor: ".action-card:has(.action-card__title:has-text('YEAR')) .action-card__body p:text-is('{year}')"
+    - waitFor: "[data-testid=statement-download-button]"
+  list:
+    rows: "ul.statements-inner-container__statements-list li:has([data-testid=statement-download-button])"
+    date: { selector: 'p', pattern: '([A-Z][a-z]+ \d{1,2}, \d{4})' }
+    link: { selector: '[data-testid=statement-download-button]' }
+  download: click
+
+parse:
+  require: 'Summary of Deposit Accounts'
+  # "Statement Period: 10/01/2026 - 10/30/2026 Statement Date: 10/30/2026"
+  date:
+    - 'Statement Date: (\d{2}/\d{2}/\d{4})'
+    - 'Statement Period: \d{2}/\d{2}/\d{4} - (\d{2}/\d{2}/\d{4})'
+  accountNumber: 'Account Number: X+(\d{4})'
+  amount: 'Ending Balance as of \d{2}/\d{2}/\d{2} (-?\$?[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        A N OTHER 1 MAIN ST ANYTOWN GA 00000 Statement Period: 10/01/2026 - 10/30/2026 Statement Date:
+        10/30/2026 Customer Service Information Page 1 of 2 High-Yield Savings Account Number:
+        XXXXXXXX1234 Summary of Accounts Account Type Account Number Balance High-Yield Savings
+        XXXXXXXX1234 1,031.00 Balance Summary Account Summary Beginning Balance as of 10/01/26 1,000.00
+        + Deposits and Credits (1) 31.00 Ending Balance as of 10/30/26 1,031.00 Summary of Deposit
+        Accounts Account Description Balance
+      expect: { date: 2026-10-30, amount: 1031.00, accountNumber: '1234' }
+    - text: 'SYNCHRONY BANK New Balance as of 12/12/2026 $31.00'
+      expect: null
+  rows:
+    - cells: ['October 30, 2026']
+      expect: { date: 2026-10-30, url: '' }
