@@ -120,6 +120,38 @@ public sealed class ManualAccountTests : IDisposable
     }
 
     [Fact]
+    public async Task A_fixed_window_reminds_until_the_document_is_imported()
+    {
+        using var s = Services();
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        s.Account("card-a").Schedule.DayOfMonth = $"{today.Day}-{today.Day}";
+
+        Assert.Empty(await s.Ticks.TickAsync());
+        Assert.Contains(await s.Notify.OpenIssuesAsync(), i => i.Key == TickRunner.DueIssueKey("card-a"));
+
+        var pdf = Statement(today.ToString("MM/dd/yy", System.Globalization.CultureInfo.InvariantCulture), "1111", "9.99");
+        Assert.Equal("filed", (await Import(s, "card-a", pdf)).Outcome);
+        Assert.Empty(await s.Ticks.TickAsync());
+        Assert.DoesNotContain(await s.Notify.OpenIssuesAsync(), i => i.Key == TickRunner.DueIssueKey("card-a"));
+    }
+
+    [Fact]
+    public void An_interval_reminder_is_due_after_the_last_document_plus_the_interval()
+    {
+        using var s = Services();
+        var a = s.Account("card-a");
+        a.Schedule.Every = "7d";
+        var last = new DateOnly(2026, 11, 1);
+        var due = new DateTimeOffset(2026, 11, 8, 0, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(PlannedRun.None, SchedulePlanner.Decide(a, s.Config.Schedule, null, new(), due.AddMinutes(-1),
+            TimeZoneInfo.Utc, lastDocumentDate: last).Run);
+        var decision = SchedulePlanner.Decide(a, s.Config.Schedule, null, new(), due, TimeZoneInfo.Utc, lastDocumentDate: last);
+        Assert.Equal(PlannedRun.FullCheck, decision.Run);
+        Assert.Equal(new DateOnly(2026, 11, 8), decision.Expected);
+    }
+
+    [Fact]
     public async Task A_due_statement_raises_a_notice_instead_of_a_check()
     {
         using var s = Services();

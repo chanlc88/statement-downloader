@@ -121,13 +121,23 @@ public static class SchedulePlanner
         ScheduleState state,
         DateTimeOffset now,
         TimeZoneInfo zone,
-        bool quietMonths = false)
+        bool quietMonths = false,
+        DateOnly? lastDocumentDate = null)
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var checkGap = TimeSpan.FromHours(24.0 / Math.Max(1, defaults.ChecksPerDay));
 
-        bool FullDue(TimeSpan gap) => state.LastFullCheckUtc is not { } last || now - last >= gap - TimeSpan.FromMinutes(5);
+        bool FullDue(TimeSpan gap) => account.Manual || state.LastFullCheckUtc is not { } last || now - last >= gap - TimeSpan.FromMinutes(5);
         DateTimeOffset StartOf(DateOnly d) => new(d.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(d.ToDateTime(TimeOnly.MinValue)));
+
+        if (account.Manual && account.Schedule.Mode == ScheduleMode.Interval)
+        {
+            var due = lastDocumentDate is { } last ? StartOf(last) + account.Schedule.Interval : StartOf(today);
+            var date = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(due, zone).DateTime);
+            return now >= due
+                ? new(PlannedRun.FullCheck, SchedulePhase.Interval, "document due", Expected: date)
+                : new(PlannedRun.None, SchedulePhase.Interval, $"next document due {date:yyyy-MM-dd}", Expected: date);
+        }
 
         // Orders don't come in cycles: with no schedule set, a receipt account is checked once a day.
         if (account.Kind == DocumentKind.Receipt && account.Schedule.Mode == ScheduleMode.Auto)
@@ -145,7 +155,9 @@ public static class SchedulePlanner
             case ScheduleMode.Window:
                 {
                     var (start, end) = FixedWindow(account.Schedule.DayRange, today);
-                    return InOrBeforeWindow(start, end, null);
+                    if (account.Manual && lastDocumentDate >= start)
+                        return new(PlannedRun.None, SchedulePhase.InWindow, "document already on record", Expected: start);
+                    return InOrBeforeWindow(start, end, account.Manual ? start : null);
                 }
 
             default:
@@ -179,6 +191,9 @@ public static class SchedulePlanner
                 return FullDue(checkGap)
                     ? new(PlannedRun.FullCheck, SchedulePhase.InWindow, $"in window {start:MM-dd}–{end:MM-dd}", Expected: expected)
                     : new(PlannedRun.None, SchedulePhase.InWindow, "in window; checked recently", Expected: expected);
+
+            if (account.Manual)
+                return new(PlannedRun.None, SchedulePhase.Quiet, $"next window {start:MM-dd}–{end:MM-dd}", Expected: expected);
 
             var preflight = start.AddDays(-defaults.PreflightDays);
             if (today >= preflight && today < start)

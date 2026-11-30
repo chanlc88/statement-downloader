@@ -44,7 +44,7 @@ public static class JsonFile
     /// Retries for about two seconds while the file is busy: being replaced by a write, or held by
     /// something else for a moment (a reader in another process, a virus scanner).
     /// </summary>
-    private static async Task<TResult> RetryAsync<TResult>(Func<Task<TResult>> attempt, CancellationToken ct)
+    internal static async Task<TResult> RetryAsync<TResult>(Func<Task<TResult>> attempt, CancellationToken ct)
     {
         for (var i = 1; ; i++)
         {

@@ -151,9 +151,11 @@ public sealed class AccountRunner(
             if (account.Kind == DocumentKind.Receipt)
                 return await RecordOrdersAsync(account, result, mode, now, backfill is not null, state, ct);
 
+            var actionStarts = await actions.RegisterActionsAsync(account, ct);
+            var firstSeen = clock.GetUtcNow();
             var added = 0;
             foreach (var found in result.Documents.OrderBy(d => d.DocumentDate))
-                if (await FileDocumentAsync(account, found, known, now, backfill is not null, ct) is not null) added++;
+                if (await FileDocumentAsync(account, found, known, firstSeen, backfill is not null, ct) is not null) added++;
 
             if (added > 0 && backfill is null)
             {
@@ -161,7 +163,7 @@ public sealed class AccountRunner(
                 await notify.ResolveAsync(TickRunner.StaleIssueKey(account.Id), null, ct);
             }
 
-            var failed = await actions.RunPendingAsync(account, ct);
+            var failed = await actions.RunPendingAsync(account, actionStarts, ct);
             var summary = backfill is not null ? $"Signed in; {added} older {account.KindWord}(s) found."
                 : mode == RunMode.SignInOnly ? "Signed in." : added == 0 ? $"Signed in; no new {account.KindWord}s." : $"Signed in; {added} new {account.KindWord}(s).";
             return new(account.Id, state.Status, added, failed, summary) { Listed = mode == RunMode.Full, OldestListed = result.OldestListed };
@@ -183,13 +185,14 @@ public sealed class AccountRunner(
         var docs = await documents.GetAsync(account.Id, ct);
         var backfilled = docs.Any(d => d.DocumentDate >= found.DocumentDate);
         var known = docs.Select(d => new KnownDocument(d.DocumentDate, d.StatementNumber)).ToList();
+        var actionStarts = await actions.RegisterActionsAsync(account, ct);
         var now = clock.GetUtcNow();
         var record = await FileDocumentAsync(account, found, known, now, backfilled, ct);
         if (record is null || backfilled) return record;
         await notify.ResolveAsync(TickRunner.OverdueIssueKey(account.Id), null, ct);
         await notify.ResolveAsync(TickRunner.StaleIssueKey(account.Id), null, ct);
         await notify.ResolveAsync(TickRunner.DueIssueKey(account.Id), null, ct);
-        await actions.RunPendingAsync(account, ct);
+        await actions.RunPendingAsync(account, actionStarts, ct);
         return record;
     }
 
@@ -399,9 +402,11 @@ public sealed class ActionRunner(
     /// the config later only applies to documents found after it was added, so adding one
     /// never replays it over the whole history. Returns the number of action runs that failed.
     /// </summary>
-    public async Task<int> RunPendingAsync(AccountConfig account, CancellationToken ct = default)
+    public async Task<int> RunPendingAsync(AccountConfig account, CancellationToken ct = default) =>
+        await RunPendingAsync(account, await RegisterActionsAsync(account, ct), ct);
+
+    internal async Task<int> RunPendingAsync(AccountConfig account, IReadOnlyDictionary<string, DateTimeOffset> since, CancellationToken ct)
     {
-        var since = await ActionStartsAsync(account, ct);
         if (account.Actions.Count == 0) return 0;
         var failed = 0;
         foreach (var doc in await documents.GetAsync(account.Id, ct))
@@ -413,7 +418,7 @@ public sealed class ActionRunner(
     }
 
     /// <summary>When each of the account's actions was first seen, recording new ones as of now.</summary>
-    private async Task<IReadOnlyDictionary<string, DateTimeOffset>> ActionStartsAsync(AccountConfig account, CancellationToken ct)
+    internal async Task<IReadOnlyDictionary<string, DateTimeOffset>> RegisterActionsAsync(AccountConfig account, CancellationToken ct)
     {
         var state = await schedule.GetAsync(account.Id, ct);
         var keys = ActionKeys.For(account);

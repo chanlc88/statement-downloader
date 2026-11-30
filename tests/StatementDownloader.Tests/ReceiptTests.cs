@@ -420,6 +420,77 @@ public sealed class ReceiptFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task A_refresh_keeps_decisions_on_matching_products_and_retires_removed_keys()
+    {
+        var (s, _, _) = Build();
+        using var services = s;
+        var account = s.Account("amazon");
+        var recorder = new ReceiptRecorder(s.Config.DocumentsRoot, s.Receipts);
+        var now = DateTimeOffset.UtcNow;
+        FoundItem a = new("Paint", "Vendor", 1, 4m, "paint");
+        FoundItem b = new("Gloves", "Vendor", 1, 8m, "gloves");
+        FoundItem c = new("Brush", "Vendor", 1, 2m, "brush");
+        var order = new FoundOrder { OrderNumber = "fixture-order", OrderDate = DateOnly.FromDateTime(now.DateTime), Items = [a, b] };
+        var (_, initial) = await recorder.RecordAsync(account, order, now, false);
+        var paint = initial.Items[0].Id;
+        var gloves = initial.Items[1].Id;
+        await s.Receipts.UpdateAsync(initial.Id, stored => stored.Items[0].State = ItemState.Confirmed);
+
+        var (_, refreshed) = await recorder.RecordAsync(account, order with { Items = [b, a, c] }, now, false);
+        Assert.Equal(gloves, refreshed.Items[0].Id);
+        Assert.Equal(paint, refreshed.Items[1].Id);
+        Assert.Equal(ItemState.Confirmed, refreshed.Items[1].State);
+
+        // Delete the first line and add a duplicate. Neither ambiguous line inherits the decision.
+        var (_, ambiguous) = await recorder.RecordAsync(account, order with { Items = [a, a, c] }, now, false);
+        Assert.All(ambiguous.Items.Take(2), item => Assert.Equal(ItemState.New, item.State));
+        Assert.DoesNotContain(ambiguous.Items, item => item.Id == paint || item.Id == gloves);
+        Assert.Equal(refreshed.Items[2].Id, ambiguous.Items[2].Id);
+    }
+
+    [Fact]
+    public async Task Receipt_merge_waits_for_an_in_progress_classification_write()
+    {
+        var (s, _, _) = Build();
+        using var services = s;
+        var account = s.Account("amazon");
+        var recorder = new ReceiptRecorder(s.Config.DocumentsRoot, s.Receipts);
+        var now = DateTimeOffset.UtcNow;
+        var order = new FoundOrder
+        {
+            OrderNumber = "fixture-order", OrderDate = DateOnly.FromDateTime(now.DateTime),
+            Items = [new("Paint", "Vendor", 1, 4m, "paint")],
+        };
+        var (_, initial) = await recorder.RecordAsync(account, order, now, false);
+        // Pause a write after it has read the persisted receipt, before it commits the decision.
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var classification = Task.Run(() => s.Receipts.UpdateAsync(initial.Id, stored =>
+        {
+            entered.SetResult();
+            release.Task.GetAwaiter().GetResult();
+            stored.Items[0].State = ItemState.Confirmed;
+        }));
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            var refresh = recorder.RecordAsync(account, order with { Tax = 1m }, now, false);
+            Assert.False(refresh.IsCompleted);
+            release.SetResult();
+            await classification;
+            await refresh;
+            var stored = Assert.Single(await s.Receipts.GetAsync(account.Id));
+            Assert.Equal(1m, stored.Tax);
+            Assert.Equal(ItemState.Confirmed, Assert.Single(stored.Items).State);
+        }
+        finally
+        {
+            release.TrySetResult();
+            await classification;
+        }
+    }
+
+    [Fact]
     public async Task Reprinting_an_unchanged_order_keeps_one_file()
     {
         // A printed invoice differs byte for byte each time; an unchanged order keeps its file.

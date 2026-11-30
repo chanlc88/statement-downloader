@@ -200,6 +200,8 @@ public interface IReceiptStore
 {
     Task<IReadOnlyList<OrderRecord>> GetAsync(string? accountId = null, CancellationToken ct = default);
     Task SaveAsync(OrderRecord order, CancellationToken ct = default);
+    Task<TResult> MergeAsync<TResult>(string orderId, Func<OrderRecord?, Task<(OrderRecord Order, TResult Result)>> merge,
+        CancellationToken ct = default);
     /// <summary>Changes one order as it is on file now (read and written under the file's lock). False when there's no such order.</summary>
     Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default);
 }
@@ -215,20 +217,39 @@ public sealed class JsonReceiptStore(AppPaths paths) : IReceiptStore
     }
 
     public Task SaveAsync(OrderRecord order, CancellationToken ct = default) =>
-        JsonFile.UpdateAsync<List<OrderRecord>>(FilePath, all =>
+        MergeAsync(order.Id, _ => Task.FromResult((order, true)), ct);
+
+    public Task<TResult> MergeAsync<TResult>(string orderId, Func<OrderRecord?, Task<(OrderRecord Order, TResult Result)>> merge,
+        CancellationToken ct = default) =>
+        WriteAsync(async all =>
         {
-            var i = all.FindIndex(o => o.Id == order.Id);
+            var i = all.FindIndex(o => o.Id == orderId);
+            var (order, result) = await merge(i >= 0 ? all[i] : null);
             if (i >= 0) all[i] = order; else all.Add(order);
+            return result;
         }, ct);
 
     public Task<bool> UpdateAsync(string orderId, Action<OrderRecord> change, CancellationToken ct = default) =>
-        JsonFile.UpdateAsync<List<OrderRecord>, bool>(FilePath, all =>
+        WriteAsync(all =>
         {
             var order = all.FirstOrDefault(o => o.Id == orderId);
-            if (order is null) return false;
+            if (order is null) return Task.FromResult(false);
             change(order);
-            return true;
+            return Task.FromResult(true);
         }, ct);
+
+    private async Task<TResult> WriteAsync<TResult>(Func<List<OrderRecord>, Task<TResult>> change, CancellationToken ct)
+    {
+        // The agent and the receipts CLI can write at the same time. Hold the same file lock
+        // across the read, merge and write in either process.
+        Directory.CreateDirectory(paths.DataDir);
+        using var gate = await JsonFile.RetryAsync(() => Task.FromResult(
+            new FileStream(FilePath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None)), ct);
+        var all = await JsonFile.ReadAsync<List<OrderRecord>>(FilePath, ct) ?? [];
+        var result = await change(all);
+        await JsonFile.WriteAsync(FilePath, all, ct);
+        return result;
+    }
 }
 
 public enum ReceiptOutcome { Added, Updated, Unchanged }
@@ -236,10 +257,15 @@ public enum ReceiptOutcome { Added, Updated, Unchanged }
 /// <summary>Records orders a site read: files the invoice PDF, and adds the order or merges a re-read into it.</summary>
 public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
 {
-    public async Task<(ReceiptOutcome Outcome, OrderRecord Order)> RecordAsync(AccountConfig account, FoundOrder found, DateTimeOffset now, bool backfilled, CancellationToken ct = default)
+    public Task<(ReceiptOutcome Outcome, OrderRecord Order)> RecordAsync(AccountConfig account, FoundOrder found, DateTimeOffset now, bool backfilled, CancellationToken ct = default)
     {
         var id = OrderRecord.MakeId(account.Id, found.OrderNumber);
-        var existing = (await store.GetAsync(account.Id, ct)).FirstOrDefault(o => o.Id == id);
+        return store.MergeAsync(id, existing => MergeOrderAsync(id, existing, account, found, now, backfilled, ct), ct);
+    }
+
+    private async Task<(OrderRecord Order, (ReceiptOutcome Outcome, OrderRecord Order) Result)> MergeOrderAsync(
+        string id, OrderRecord? existing, AccountConfig account, FoundOrder found, DateTimeOffset now, bool backfilled, CancellationToken ct)
+    {
         var order = existing ?? new OrderRecord { Id = id, AccountId = account.Id, OrderNumber = found.OrderNumber, FirstSeenUtc = now, Backfilled = backfilled };
         var before = existing is null ? null : Fingerprint(existing);
         var wasPending = order.DetailsPending;
@@ -249,10 +275,7 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         // A failed detail refresh can confirm the new list signature, but must keep the last
         // complete amounts, items, payment information and PDF until a full read replaces them.
         if (found.DetailsPending && order.LastReadUtc != default)
-        {
-            await store.SaveAsync(order, ct);
-            return (wasPending ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated, order);
-        }
+            return (order, (wasPending ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated, order));
 
         order.OrderDate = found.OrderDate;
         order.Subtotal = found.Subtotal;
@@ -274,29 +297,39 @@ public sealed class ReceiptRecorder(string documentsRoot, IReceiptStore store)
         }).ToList();
         order.Status = Receipts.StatusOf(found);
         if (!found.DetailsPending) order.LastReadUtc = now;
-        MergeItems(order, found);
+        MergeItems(order, found, existing is null);
         Allocation.Apply(order);
 
         if (found.InvoiceTempPath is { } temp && File.Exists(temp))
             await FileInvoiceAsync(account, order, temp, now, changed: existing is null || Fingerprint(order) != before, ct);
 
-        await store.SaveAsync(order, ct);
         var outcome = existing is null ? ReceiptOutcome.Added
             : wasPending == order.DetailsPending && Fingerprint(order) == before ? ReceiptOutcome.Unchanged : ReceiptOutcome.Updated;
-        return (outcome, order);
+        return (order, (outcome, order));
     }
 
-    /// <summary>Items by line: new lines are added, lines read before keep their state (classification comes later).</summary>
-    private static void MergeItems(OrderRecord order, FoundOrder found)
+    private static void MergeItems(OrderRecord order, FoundOrder found, bool newOrder)
     {
-        var old = order.Items.ToDictionary(i => i.Id);
+        // Retailers currently give us product data, not stable line IDs. Carry state forward
+        // only when a product identifies exactly one line in each version.
+        static (string? ProductId, string? Title, string? Seller) Identity(string? productId, string title, string? seller) =>
+            string.IsNullOrWhiteSpace(productId) ? (null, title.Trim(), seller?.Trim()) : (productId.Trim(), null, seller?.Trim());
+
+        var old = order.Items.GroupBy(i => Identity(i.ProductId, i.Title, i.Seller))
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
+        var repeated = found.Items.GroupBy(i => Identity(i.ProductId, i.Title, i.Seller))
+            .Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet();
+
         order.Items = found.Items.Select((f, n) =>
         {
-            var itemId = $"{order.OrderNumber}#{n + 1}";
-            var item = old.GetValueOrDefault(itemId) ?? new OrderItem { Id = itemId };
+            var key = Identity(f.ProductId, f.Title, f.Seller);
+            var item = repeated.Contains(key) ? null : old.GetValueOrDefault(key);
+            // Keep existing keys for matched lines. Never reuse a removed line's key on a refresh:
+            // a browser tab or categorizer may still have a pending decision for that key.
+            item ??= new OrderItem { Id = newOrder ? $"{order.OrderNumber}#{n + 1}" : $"{order.OrderNumber}#{Guid.NewGuid():N}" };
             item.Title = f.Title;
             item.Seller = f.Seller;
-            item.ProductId = f.ProductId ?? item.ProductId;
+            item.ProductId = f.ProductId;
             item.Quantity = Math.Max(1, f.Quantity);
             item.UnitPrice = f.UnitPrice;
             item.LineTotal = f.UnitPrice * item.Quantity;
