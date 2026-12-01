@@ -299,6 +299,16 @@ public class RecipeTests
         Assert.Equal([2024, 2023, 2022], RecipeSelect.YearsToVisit(missing, [new DateOnly(2026, 1, 8), new DateOnly(2026, 3, 8)]));
     }
 
+    [Fact]
+    public void A_year_the_first_list_only_partly_shows_is_still_visited_for_its_earlier_months()
+    {
+        // The last twelve months (Nov 2025 - Oct 2026) don't reach January and February 2025.
+        var missing = new[] { new StatementDownloader.Core.DateRange(new(2025, 1, 1), new(2025, 2, 28)) };
+        Assert.Equal([2025], RecipeSelect.YearsToVisit(missing, [new DateOnly(2025, 11, 28), new DateOnly(2026, 10, 30)]));
+        var covered = new[] { new StatementDownloader.Core.DateRange(new(2025, 12, 1), new(2025, 12, 31)) };
+        Assert.Empty(RecipeSelect.YearsToVisit(covered, [new DateOnly(2025, 11, 28), new DateOnly(2026, 10, 30)]));
+    }
+
     private static string MinimalRecipe(string id) => $$"""
         id: {{id}}
         name: Minimal {{id}}

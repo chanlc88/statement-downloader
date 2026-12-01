@@ -312,14 +312,16 @@ public static class RecipeSelect
     }
 
     /// <summary>
-    /// The years a gap fill should switch the list to: those in the missing ranges that the first
-    /// list showed nothing from, newest first.
+    /// The years a gap fill should switch the list to: those with missing dates older than anything
+    /// the first list showed, newest first. A first list of the last twelve months can show the end
+    /// of a year whose earlier months are missing; that year's own list is still read.
     /// </summary>
     public static IReadOnlyList<int> YearsToVisit(IEnumerable<Core.DateRange> missing, IEnumerable<DateOnly> listed)
     {
-        var shown = listed.Select(d => d.Year).ToHashSet();
-        return missing.SelectMany(r => Enumerable.Range(r.From.Year, r.To.Year - r.From.Year + 1))
-            .Distinct().Where(y => !shown.Contains(y)).OrderDescending().ToList();
+        var oldest = listed.DefaultIfEmpty(DateOnly.MaxValue).Min();
+        return missing.SelectMany(r => Enumerable.Range(r.From.Year, r.To.Year - r.From.Year + 1)
+                .Where(y => (r.From.Year == y ? r.From : new DateOnly(y, 1, 1)) < oldest))
+            .Distinct().OrderDescending().ToList();
     }
 }
 
