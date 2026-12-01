@@ -32,6 +32,9 @@ signIn:
 documents:
   steps:
     - goto: https://olui2.fs.ml.com/Records/Statements.aspx
+    # A choice made before the first list is in is ignored.
+    - waitFor: "#IndividualStatementGrid_tablei_1 tr[id^='IndividualStatementGrid_tr']"
+      timeout: 60s
     # The list reloads in place after a choice, so each wait checks that the new list is in:
     # twelve months always include a January and a July statement ("Most recent" shows one month),
     - select: '#ddlTimeFrame'
