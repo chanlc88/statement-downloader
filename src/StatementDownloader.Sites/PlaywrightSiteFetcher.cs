@@ -344,6 +344,7 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
     /// <summary>
     /// Clicks something that opens the PDF in a new window and saves it. Handles a window that
     /// downloads, one pointed at a normal URL, and one pointed at a <c>blob:</c> URL made by the page.
+    /// A window that first shows a "retrieving your document" page is watched until it moves on to the PDF.
     /// </summary>
     /// <param name="headers">Sent with the page's own request for the PDF; see <c>documents.requestHeaders</c>.</param>
     protected static async Task<string?> DownloadByPopupAsync(IPage page, IBrowserContext browser, ILocator target, string workDir, string name,
@@ -357,22 +358,35 @@ public abstract class PlaywrightSiteFetcher : ISiteFetcher
         {
             // The page usually opens an empty window first and points it at the PDF once it's fetched.
             var deadline = DateTime.UtcNow.AddSeconds(60);
-            while (DateTime.UtcNow < deadline && !downloaded.Task.IsCompleted && popup.Url is "" or "about:blank")
-                await Task.Delay(500);
-            if (downloaded.Task.IsCompleted) await (await downloaded.Task).SaveAsAsync(path);
-            // A blob URL can be read from the page that made it.
-            else if (popup.Url.StartsWith("blob:", StringComparison.Ordinal))
-                await File.WriteAllBytesAsync(path, await FetchInPageAsync(page, popup.Url) ?? []);
-            else if (popup.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+            string? tried = null;
+            while (true)
             {
+                while (!downloaded.Task.IsCompleted && (popup.Url is "" or "about:blank" || popup.Url == tried))
+                {
+                    if (DateTime.UtcNow >= deadline) return null;
+                    await Task.Delay(500);
+                }
+                if (downloaded.Task.IsCompleted) { await (await downloaded.Task).SaveAsAsync(path); break; }
+                // A blob URL can be read from the page that made it.
+                if (popup.Url.StartsWith("blob:", StringComparison.Ordinal))
+                {
+                    await File.WriteAllBytesAsync(path, await FetchInPageAsync(page, popup.Url) ?? []);
+                    break;
+                }
+                if (!popup.Url.StartsWith("http", StringComparison.OrdinalIgnoreCase)) return null;
+                tried = popup.Url;
                 // Ask the page that opened the window first: in a browser the person signed in to, its
                 // own request carries the site's cookies, plus any headers the recipe names (SmartHub's
                 // bill links need the token its script adds to its calls).
-                if (await FetchInPageAsync(page, popup.Url, headers) is { } bytes && PdfText.LooksLikePdf(bytes))
+                if (await FetchInPageAsync(page, tried, headers) is { } bytes && PdfText.LooksLikePdf(bytes))
+                {
                     await File.WriteAllBytesAsync(path, bytes);
-                else return await DownloadPdfAsync(browser, popup.Url, workDir, name);
+                    break;
+                }
+                if (await DownloadPdfAsync(browser, tried, workDir, name) is { } saved) return saved;
+                // Not a PDF: a page that fetches the document and then moves the window on to it
+                // (Merrill's "Retrieving Data..."). Wait for the window's next address.
             }
-            else return null;
         }
         finally { await popup.CloseAsync(); }
         return PdfText.LooksLikePdf(await File.ReadAllBytesAsync(path)) ? path : null;

@@ -1,0 +1,77 @@
+# Merrill (Merrill Edge / Merrill Lynch, ml.com) — CMA, brokerage and IRA account statements.
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: merrill
+name: Merrill (Merrill Edge account statements)
+kind: statement
+region: US
+website: https://www.merrilledge.com
+verified: 2026-12-01
+notes: >
+  Statements & Documents > Statements lists every account's documents in one table
+  ("10/30/2026", "CMA-Edge 123-45678", "CMA Edge"), with a Date range drop-down offering
+  "Prior 12 months" and each earlier year. Besides the monthly statement, each account has a
+  monthly Equity Cost Basis Statement and yearly tax documents in the same table, so set
+  siteOptions.account to the end of the account number as the list shows it (it may contain
+  letters, e.g. "5678") and siteOptions.statement to the monthly statement's name in the
+  Statement type column ("CMA Edge", "CMA Link", "Retirement Edge"). A statement opens in a new
+  window that shows "Retrieving Data..." and then the PDF.
+
+options:
+  account: The end of the account number as the list shows it, e.g. "5678".
+  statement: The monthly statement's name in the list's Statement type column, e.g. "CMA Edge".
+
+signIn:
+  url: https://olui2.fs.ml.com/accounts-overview/
+  username: '#oid'
+  password: '#pass'
+  submit: '#secure-signin-submit'
+  signedIn: '#logOutBtn'
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://olui2.fs.ml.com/Records/Statements.aspx
+    - select: '#ddlTimeFrame'
+      option: 'Prior 12 months'
+    - waitFor: "#IndividualStatementGrid_tablei_1 tr[id^='IndividualStatementGrid_tr']"
+      timeout: 60s
+  years:
+    - select: '#ddlTimeFrame'
+      option: '{year}'
+    - waitFor: "#IndividualStatementGrid_tablei_1 input[stmtdate$='/{year}']"
+      timeout: 60s
+  list:
+    rows: "#IndividualStatementGrid_tablei_1 tr[id^='IndividualStatementGrid_tr']:has(span:has-text('{account}')):has(a:text-is('{statement}'))"
+    date: { column: 3, pattern: '(\d{2}/\d{2}/\d{4})' }
+    link: { selector: 'a.fl' }
+  download: popup
+
+parse:
+  require: 'YOUR MERRILL EDGE REPORT'
+  # "YOUR MERRILL EDGE REPORT October 01, 2026 - October 30, 2026"
+  date: 'YOUR MERRILL EDGE REPORT [A-Z][a-z]+ \d{1,2}, \d{4} - ([A-Z][a-z]+ \d{1,2}, \d{4})'
+  # "Primary Account: 123-45678" (the number may contain letters)
+  accountNumber: 'Primary Account: ([0-9A-Z]{3}-[0-9A-Z]{5})\b'
+  accountOption: account
+  # "Net Portfolio Value $1,031.00 $1,000.00 $31.00": this month, last month, change
+  amount: 'Net Portfolio Value (\$[\d,]+\.\d{2})'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        + Primary Account: 12A-45678 12/24 12/25 1Q26 2Q26 3Q26 10/26 $1.00 $2.00 YOUR MERRILL EDGE
+        REPORT October 01, 2026 - October 30, 2026 PORTFOLIO SUMMARY October 30 September 30 Month
+        Change Net Portfolio Value $1,031.00 $1,000.00 $31.00 Your assets $1,031.00 $1,000.00 $31.00
+      expect: { date: 2026-10-30, amount: 1031.00, accountNumber: '12A-45678' }
+    - text: >-
+        + n Primary Account: 12A-45678 3/17 12/17 12/18 YOUR MERRILL EDGE REPORT November 30, 2019 -
+        December 31, 2019 PORTFOLIO SUMMARY December 31 November 29 Month Change Net Portfolio Value
+        $2,062.00 $2,000.00 $62.00 ACCOUNT NUMBER:12A-45678
+      expect: { date: 2019-12-31, amount: 2062.00, accountNumber: '12A-45678' }
+    - text: 'SYNCHRONY BANK New Balance as of 12/12/2026 $31.00'
+      expect: null
+  rows:
+    - cells: ['', '12', '10/30/2026', 'CMA-Edge 12A-45678', 'CMA Edge', '']
+      expect: { date: 2026-10-30, url: '' }
