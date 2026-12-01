@@ -8,9 +8,7 @@ namespace StatementDownloader.App;
 /// <summary>A change the person (or an agent) asked for that can't be made; the message says why.</summary>
 public sealed class SettingsProblem(string message) : Exception(message);
 
-public sealed record SettingsChange(string? DocumentsRoot, List<AccountLocationChange>? Accounts, NotificationsChange? Notifications = null, GroupRename? RenameGroup = null, ScheduleChange? Schedule = null);
-/// <param name="CheckDay">A day of the week for one weekly check of every account; empty: each account in its own window.</param>
-public sealed record ScheduleChange(string? CheckDay, string? CheckHours);
+public sealed record SettingsChange(string? DocumentsRoot, List<AccountLocationChange>? Accounts, NotificationsChange? Notifications = null, GroupRename? RenameGroup = null);
 public sealed record GroupRename(string? From, string? To);
 public sealed record NotificationsChange(bool? Enabled, List<GroupNotificationsChange>? Groups);
 public sealed record GroupNotificationsChange(string Name, List<string>? Email, bool? Enabled);
@@ -103,7 +101,7 @@ public static class SettingsService
             var yaml = await File.ReadAllTextAsync(path, ct);
             if (change.RenameGroup is { } rename)
             {
-                if (change.DocumentsRoot is not null || change.Accounts is not null || change.Notifications is not null || change.Schedule is not null)
+                if (change.DocumentsRoot is not null || change.Accounts is not null || change.Notifications is not null)
                     throw new SettingsProblem("Rename a group separately from other settings changes.");
                 yaml = RenameGroup(yaml, rename);
             }
@@ -144,21 +142,6 @@ public static class SettingsService
                     yaml = ConfigEditor.SetNotificationGroups(yaml, list);
                 }
             }
-            if (change.Schedule is { } sc)
-            {
-                if (sc.CheckDay is { } dayText)
-                {
-                    try { ScheduleDefaults.ParseDay(dayText); } catch (InvalidDataException ex) { throw new SettingsProblem(ex.Message); }
-                    var day = dayText.Trim().ToLowerInvariant();
-                    if (day != (s.Config.Schedule.CheckDay?.Trim().ToLowerInvariant() ?? ""))
-                        yaml = ConfigEditor.SetScheduleEntry(yaml, "checkDay", day.Length == 0 ? null : day);
-                }
-                if (sc.CheckHours is { } hours && hours.Trim() != s.Config.Schedule.CheckHours)
-                {
-                    try { ScheduleDefaults.ParseHours(hours); } catch (InvalidDataException ex) { throw new SettingsProblem(ex.Message); }
-                    yaml = ConfigEditor.SetScheduleEntry(yaml, "checkHours", $"\"{hours.Trim()}\"");
-                }
-            }
 
             var saved = Check(yaml);
             if (dryRun) return new { dryRun = true, ok = true };
@@ -170,11 +153,6 @@ public static class SettingsService
                 if (saved.Accounts.FirstOrDefault(x => x.Id == a.Id) is { } n) { a.Folder = n.Folder; a.FileName = n.FileName; a.Group = n.Group; a.Tags = n.Tags; a.Notify = n.Notify; a.Manual = n.Manual; }
             s.Config.Notifications.Enabled = saved.Notifications.Enabled;
             s.Config.Notifications.Groups = saved.Notifications.Groups;
-            var wasWeekly = s.Config.Schedule.WeeklyDay is not null;
-            s.Config.Schedule.CheckDay = saved.Schedule.CheckDay;
-            s.Config.Schedule.CheckHours = saved.Schedule.CheckHours;
-            // Turned on: the first weekly check is on the coming check day, not tonight.
-            if (!wasWeekly && saved.Schedule.WeeklyDay is not null) await s.Ticks.StartWeeklyAsync(ct);
         }
         catch (InvalidDataException ex) { throw new SettingsProblem(ex.Message); }
         finally { ConfigLock.Release(); }
@@ -237,7 +215,6 @@ public static class SettingsService
             tags = s.Config.Accounts.SelectMany(a => a.Tags).Distinct().Order(StringComparer.OrdinalIgnoreCase),
             accounts,
             notifications = NotificationsView(s),
-            schedule = new { checkDay = s.Config.Schedule.WeeklyDay?.ToString().ToLowerInvariant() ?? "", checkHours = s.Config.Schedule.CheckHours },
         };
     }
 

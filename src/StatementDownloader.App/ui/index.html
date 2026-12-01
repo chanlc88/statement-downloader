@@ -652,17 +652,6 @@ function openDoc(id) {
 }
 const showDoc = (id, btn) => working(btn, "Opening…", () => post(`/documents/${encodeURIComponent(id)}/show`));
 
-/** The weekly check (accounts checked together once a week), or null; from the last status read. */
-let WEEKLY = null;
-const weekDay = v => new Date(v).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-/** When the next weekly check is. */
-const nextCheck = () => WEEKLY && (new Date(WEEKLY.nextUtc) <= new Date() ? "now" : weekDay(WEEKLY.nextUtc));
-const weeklyHours = () => WEEKLY ? `${WEEKLY.day}s, ${WEEKLY.from}–${WEEKLY.to}` : "";
-function weeklyNote() {
-  if (!WEEKLY) return "";
-  return `<p class="sub weekly-note">Accounts are checked together once a week, ${esc(weeklyHours())}, and what turns up comes in one summary. Next check: <b>${esc(nextCheck())}</b>.</p>`;
-}
-
 /** What's going on with the account, in plain words: [tone, text]. Tone: ok, warn, bad or busy. */
 function statusLine(a) {
   if (a.running) return ["busy", ["assist", "fill-assist"].includes(a.running) ? "Waiting for you in the browser window…" : a.running === "fill" ? (a.kind === "receipt" ? "Reading older orders…" : `Looking for older ${a.kind}s…`) : "Checking now…"];
@@ -687,9 +676,9 @@ function statusLine(a) {
   const e = a.estimate;
   switch (a.decision.phase) {
     case "learning": return ["ok", "Learning the schedule"];
-    case "overdue": return ["warn", `Late: expected by ${shortDay(e.windowEnd)} · ${WEEKLY ? `next check ${nextCheck()}` : "checking daily"}`];
+    case "overdue": return ["warn", `Late: expected by ${shortDay(e.windowEnd)} · checking daily`];
     case "stale": return ["warn", `Nothing new since ${shortDay(e.lastDocumentDate)} · checking weekly`];
-    case "in-window": return ["ok", WEEKLY ? `Due now · next check ${nextCheck()}` : `Due now · checking until ${shortDay(e.windowEnd)}`];
+    case "in-window": return ["ok", `Due now · checking until ${shortDay(e.windowEnd)}`];
   }
   return ["ok", e ? `Up to date · next due ~${shortDay(e.nextExpected)}` : "Up to date"];
 }
@@ -782,7 +771,6 @@ let collapsed = store.get("collapsed", []);
 
 async function renderDashboard() {
   const s = await api("/status");
-  WEEKLY = s.weekly;
   noteAccounts(s.accounts);
   $("#machine").textContent = s.machine;
   if (!s.accounts.length) return `<div class="empty">No accounts configured yet. Add them on the Settings page or in your config file.</div>`;
@@ -807,7 +795,7 @@ async function renderDashboard() {
           <span class="pill s-needs-assist" data-dash-needs hidden></span></div>
         <div class="list">${list.map(accountRow).join("")}</div>`;
     }).join("");
-  return weeklyNote() + summaryHtml(s.accounts) + controls + `<div class="dash-results"><div class="empty" id="noMatch" role="status" hidden>No accounts match your filters.</div>${lists}</div>`;
+  return summaryHtml(s.accounts) + controls + `<div class="dash-results"><div class="empty" id="noMatch" role="status" hidden>No accounts match your filters.</div>${lists}</div>`;
 }
 
 /** Updates the visible accounts and group counts without rebuilding the dashboard. */
@@ -921,13 +909,6 @@ const reasonText = {
 /** When documents come, and how SD checks for them, in words. */
 function scheduleText(a) {
   const e = a.estimate, k = a.kind;
-  if (WEEKLY && a.schedule === "auto (learned)") {
-    const when = `in the weekly check (${esc(weeklyHours())}; next ${esc(nextCheck())})`;
-    if (k === "receipt") return `SD checks for new orders ${when}. Orders from the last 60 days are read again now and then, so later shipments and refunds are picked up.`;
-    if (!e) return `SD learns when ${esc(k)}s come once it has 3 of them (it has ${a.documentCount}). Until then it checks ${when}.`;
-    return `A new ${esc(k)} usually comes every <b>${e.intervalDays} days</b> (give or take ${e.spreadDays}). The next is expected around <b>${day(e.nextExpected)}</b>.
-      SD checks for it ${when} once it's due; if it's late, that check's summary says so.`;
-  }
   if (k === "receipt") return a.schedule === "auto (learned)"
     ? "SD checks for new orders once a day. Orders from the last 60 days are read again now and then, so later shipments and refunds are picked up."
     : `SD checks for new orders ${esc(a.schedule)}.`;
@@ -1106,7 +1087,6 @@ function signInsHtml(signIns, id) {
 
 async function renderAccount(id, assist) {
   const d = await api("/accounts/" + encodeURIComponent(id));
-  WEEKLY = d.weekly;
   const a = d.account;
   noteAccounts([a]);
   const callout = assist && a.auth.status !== "healthy" ? `<div class="callout"><b>Sign in to ${esc(a.name)}</b>
@@ -1493,7 +1473,7 @@ async function renderSettings() {
   editingRoot = false;
   const d = settingsData;
   return `<nav class="settings-links" aria-label="Settings sections">
-      <a href="/settings#appearance" data-nav>Appearance</a><a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a><a href="/settings#checking" data-nav>Checking</a>
+      <a href="/settings#appearance" data-nav>Appearance</a><a href="/settings#accounts" data-nav>Accounts</a><a href="/settings#storage" data-nav>Storage</a><a href="/settings#notifications" data-nav>Notifications</a>
     </nav>
     <section class="card settings-section" aria-labelledby="appearance">
       <h2 id="appearance" tabindex="-1">Appearance</h2>
@@ -1507,7 +1487,6 @@ async function renderSettings() {
     </section>
     <section class="card settings-section" aria-labelledby="storage"><h2 id="storage" tabindex="-1">Storage</h2><div id="rootCard">${rootHtml()}</div></section>
     <section class="card settings-section" aria-labelledby="notifications"><h2 id="notifications" tabindex="-1">Notifications</h2><div id="notifyCard">${notifyHtml()}</div></section>
-    <section class="card settings-section" aria-labelledby="checking"><h2 id="checking" tabindex="-1">Checking</h2><div id="checkCard">${checkHtml()}</div></section>
     <section class="settings-section" aria-labelledby="accounts"><h2 id="accounts" tabindex="-1">Accounts</h2>
       <div class="toolbar">
         <input type="search" id="acctFilter" placeholder="Filter by account, group, tag, site or folder" value="${esc(settingsFilter)}" aria-label="Filter accounts">
@@ -1597,30 +1576,6 @@ function notifyHtml() {
     <div class="hint">Accounts with no group${n.ungrouped ? ` (${n.ungrouped})` : ""}, and groups with no addresses, ${fallback}. To stop one account's notifications, edit the account.</div>
     ${emailNote}
     <div class="rowbtns"><button class="primary" data-op="save:notifications" onclick="saveNotify(this)">Save</button><button data-op="test-notify" onclick="testNotify(this)">Send test</button><span class="msg" role="status"></span></div>`;
-}
-
-/** When SD checks accounts: each in its own window, or all together once a week. */
-function checkHtml() {
-  const c = settingsData.schedule || { checkDay: "", checkHours: "02:00-07:00" };
-  const days = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-  const opt = (v, label) => `<option value="${v}"${c.checkDay === v ? " selected" : ""}>${label}</option>`;
-  return `<label for="c-day">Check accounts</label>
-    <select id="c-day" data-original="${esc(c.checkDay)}">
-      ${opt("", "When each one is due (a few times a month each)")}
-      ${days.map(d => opt(d, `Once a week, on ${d[0].toUpperCase() + d.slice(1)}s`)).join("")}
-    </select>
-    <label for="c-hours">Between</label>
-    <input type="text" id="c-hours" value="${esc(c.checkHours)}" data-original="${esc(c.checkHours)}" placeholder="02:00-07:00" spellcheck="false" autocomplete="off" style="max-width:10em">
-    <div class="hint">Once a week: every account that could have something new is checked together in these hours, and what turns up (new statements and bills, late ones, sign-ins that need you, issues still open) comes in one summary. A week whose day is missed (the computer was off) checks in these hours on the next day it can. <b>Check now</b> on an account still works any time.</div>
-    <div class="rowbtns"><button class="primary" data-op="save:checking" onclick="saveChecking(this)">Save</button><span class="msg" role="status"></span></div>`;
-}
-
-async function saveChecking(btn) {
-  if (busy(btn)) return;
-  const error = await working(btn, "Saving…", () => postSettings({ schedule: { checkDay: $("#c-day").value, checkHours: $("#c-hours").value.trim() } }));
-  if (error) return setMsg($("#checkCard"), `<span class="s-broken">${esc(error)}</span>`);
-  $("#checkCard").innerHTML = checkHtml();
-  toast("Checking settings saved.");
 }
 
 async function saveNotify(btn) {
@@ -1806,7 +1761,7 @@ function closeForSection() {
 }
 
 function confirmLeave() {
-  if (drawerSaving() || busy($("#rootCard [data-op='save:root']")) || busy($("#notifyCard [data-op='save:notifications']")) || busy($("#checkCard [data-op='save:checking']"))) return false;
+  if (drawerSaving() || busy($("#rootCard [data-op='save:root']")) || busy($("#notifyCard [data-op='save:notifications']"))) return false;
   if (settingsDirty() && !confirm("Leave without saving your changes?")) return false;
   if (drawer.open) closeDrawer();
   return true;
