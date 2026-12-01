@@ -46,9 +46,10 @@ public sealed class BrowserSession : IAsyncDisposable
             var dataDir = profileDir + (Path.GetFileNameWithoutExtension(exe).Contains("chrome", StringComparison.OrdinalIgnoreCase) ? "-chrome" : "-browser");
             foreach (var arg in new[] { $"--remote-debugging-port={port}", "--remote-debugging-address=127.0.0.1", $"--user-data-dir={dataDir}",
                                         "--no-first-run", "--no-default-browser-check",
-                                        // A new profile would otherwise sign in to the browser account and sync
-                                        // its extensions, each opening a welcome tab; the sign-in needs neither.
-                                        "--disable-sync", "--disable-extensions", "--new-window", url })
+                                        // Sync stays on so the person can sign in to the browser and use passkeys
+                                        // saved in their password manager. Synced extensions would each open a
+                                        // welcome tab, and the sign-in doesn't need them.
+                                        "--disable-extensions", "--new-window", url })
                 psi.ArgumentList.Add(arg);
             // The browser may relaunch itself, so the started process isn't tracked: it's closed through its port.
             var started = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {exe}.");
