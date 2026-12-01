@@ -1,0 +1,78 @@
+# Vanguard (vanguard.com) — brokerage and IRA account statements.
+# Format: docs/site-recipes.md. Regexes are written in 'single quotes' so backslashes stay as-is.
+id: vanguard
+name: Vanguard (brokerage and IRA statements)
+kind: statement
+region: US
+website: https://investor.vanguard.com
+verified: 2026-12-01
+notes: >
+  Statements are at statements.web.vanguard.com: a table of the selected year's statements
+  ("10/31/2026", "<owner> — SEP-IRA Brokerage Account — <number>") with a download icon each,
+  and a Year drop-down covering the current and previous six years. Each account has its own
+  statements in the same list, so set siteOptions.account to the account's last four digits.
+  The list shows 20 rows and a "Show more" link that adds the next ones below them. Vanguard
+  issues a monthly statement only for a month with activity, and a quarterly one otherwise.
+
+options:
+  account: The account's last four digits, e.g. "1234".
+
+signIn:
+  url: https://logon.vanguard.com/logon
+  username: '#username-password-form #USER'
+  password: '#username-password-form input[type=password]'
+  submit: '#username-password-form button[type=submit]'
+  signedIn: "a[href*='logon/logoff']"
+  yourBrowser: true
+  unattended: true
+
+documents:
+  steps:
+    - goto: https://statements.web.vanguard.com/
+    - waitFor: '#statements-list-table tbody tr'
+      timeout: 60s
+  years:
+    - select: '#select-year-id'
+      option: '{year}'
+    - waitFor: "#statements-list-table tbody tr:has-text('/{year}')"
+  list:
+    rows: "#statements-list-table tbody tr:has-text('{account}')"
+    date: { column: 1, pattern: '(\d{2}/\d{2}/\d{4})' }
+    link: { selector: 'c11n-icon[name=download]' }
+    next: '#show-more'
+  download: click
+  quietMonths: true
+
+parse:
+  require: 'Vanguard Brokerage'
+  # "October 31, 2026, monthly transaction statement" / "March 31, 2023, quarter-to-date statement"
+  date: '([A-Z][a-z]+ \d{1,2}, \d{4}), [a-z -]*statement'
+  # "SEP-IRA brokerage account—XXXX1234"; older statements print the whole number.
+  accountNumber: 'account\s?—\s?X*\d*(\d{4})\b'
+  accountOption: account
+  # "Account overview $123,456.78 Total account value as of October 31, 2026"
+  amount:
+    - '(-?\$[\d,]+\.\d{2}) Total account value as of'
+    - '(-?\$[\d,]+\.\d{2}) Total value of all accounts as of'
+
+# Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
+tests:
+  documents:
+    - text: >-
+        Assets listed in this statement are held by Vanguard Brokerage Services® (VBS), a division of
+        Vanguard Marketing Corporation (VMC), member FINRA and SIPC. Vanguard Personal Investor
+        800-000-0000 October 31, 2026, monthly transaction statement Page 1 of 10 A N OTHER Statement
+        overview $1,031.00 Total value of all accounts as of October 31, 2026 Account overview $1,031.00
+        Total account value as of October 31, 2026 SEP-IRA brokerage account—XXXX1234 A N OTHER
+      expect: { date: 2026-10-31, amount: 1031.00, accountNumber: '1234' }
+    - text: >-
+        Assets listed in this statement are held by Vanguard Brokerage Services® (VBS). Client
+        Services: 800-000-0000 March 31, 2023, quarter-to-date statement Page 1 of 12 A N OTHER
+        Statement overview $2,062.00 Total value of all accounts as of March 31, 2023 Account overview
+        $1,031.00 Total account value as of March 31, 2023 SEP-IRA brokerage account—55501234 A N OTHER
+      expect: { date: 2023-03-31, amount: 1031.00, accountNumber: '1234' }
+    - text: 'SYNCHRONY BANK New Balance as of 12/12/2026 $31.00'
+      expect: null
+  rows:
+    - cells: [' 10/31/2026', 'A N OTHER — SEP-IRA Brokerage Account — 12345678', '', '']
+      expect: { date: 2026-10-31, url: '' }

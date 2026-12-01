@@ -157,21 +157,28 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
         bool Wanted(DateOnly date) => ctx.Backfill is { } ranges ? ranges.Any(r => r.Contains(date)) : date > newest;
 
         var found = new List<FoundDocument>();
+        // Rows already handled in this run, so a list that grows in place ("Show more") isn't downloaded twice.
+        var handled = new HashSet<string>();
         var anchor = new YearAnchor();
-        var first = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: true, anchor);
+        var first = await ReadListAsync(page, browser, ctx, Wanted, known, found, handled, required: true, anchor);
         var oldest = first.Oldest;
 
         // Lists split into pages, newest first: turn pages while the wanted documents could be older
         // than the oldest one seen so far.
-        if (d.List.Next is { } nextSelector)
-            for (var pageNo = 2; pageNo <= MaxPages && oldest is { } seen && (ctx.Backfill is { } ranges ? ranges.Any(r => r.From < seen) : newest < seen); pageNo++)
+        async Task<DateOnly?> TurnPagesAsync(DateOnly? seenOldest, YearAnchor pageAnchor)
+        {
+            if (d.List.Next is not { } nextSelector) return seenOldest;
+            for (var pageNo = 2; pageNo <= MaxPages && seenOldest is { } seen && (ctx.Backfill is { } ranges ? ranges.Any(r => r.From < seen) : newest < seen); pageNo++)
             {
                 if (!await NextPageAsync(page, nextSelector, ctx)) break;
-                var listed = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: false, anchor);
+                var listed = await ReadListAsync(page, browser, ctx, Wanted, known, found, handled, required: false, pageAnchor);
                 ctx.Log.LogInformation("{Site}: page {Page} lists {Count} {Kind}(s)", SiteId, pageNo, listed.Dates.Count, recipe.Kind);
                 if (listed.Oldest is not { } o || o >= seen) break;
-                oldest = o;
+                seenOldest = o;
             }
+            return seenOldest;
+        }
+        oldest = await TurnPagesAsync(oldest, anchor);
 
         // Sites that list one year at a time: switch to each missing year the first list didn't show.
         if (ctx.Backfill is { } missing && d.Years is { } yearSteps)
@@ -185,9 +192,11 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
                     continue;
                 }
                 if (ctx.Capture) await SaveDiagnosticsAsync(page, ctx, $"capture-list-{year}");
-                var listed = await ReadListAsync(page, browser, ctx, Wanted, known, found, required: false);
+                var yearAnchor = new YearAnchor();
+                var listed = await ReadListAsync(page, browser, ctx, Wanted, known, found, handled, required: false, yearAnchor);
                 ctx.Log.LogInformation("{Site}: {Year} lists {Count} {Kind}(s)", SiteId, year, listed.Dates.Count, recipe.Kind);
-                if (listed.Oldest is { } o && (oldest is null || o < oldest)) oldest = o;
+                var yearOldest = await TurnPagesAsync(listed.Oldest, yearAnchor);
+                if (yearOldest is { } o && (oldest is null || o < oldest)) oldest = o;
             }
 
         if (found.Count == 0)
@@ -261,7 +270,7 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
     private sealed class YearAnchor { public DateOnly Value = DateOnly.FromDateTime(DateTime.Today); }
 
     private async Task<ListRead> ReadListAsync(IPage page, IBrowserContext browser, SiteContext ctx, Func<DateOnly, bool> wanted,
-        HashSet<string> known, List<FoundDocument> found, bool required, YearAnchor? anchor = null)
+        HashSet<string> known, List<FoundDocument> found, HashSet<string> handled, bool required, YearAnchor? anchor = null)
     {
         anchor ??= new YearAnchor();
         var d = recipe.Documents;
@@ -293,7 +302,9 @@ public sealed class RecipeSiteFetcher(SiteRecipe recipe) : PlaywrightSiteFetcher
             if (listed is null) continue;
             anchor.Value = listed.Date;
             dates.Add(listed.Date);
-            if (wanted(listed.Date)) candidates.Add((listed, row, linkElement));
+            if (!wanted(listed.Date)) continue;
+            var rowKey = $"{listed.Date:yyyy-MM-dd}|{listed.Link}|{await Quietly(() => row.InnerTextAsync(new LocatorInnerTextOptions { Timeout = 2000 }))}";
+            if (handled.Add(rowKey)) candidates.Add((listed, row, linkElement));
         }
         DateOnly? oldest = dates.Count > 0 ? dates.Min() : null;
         if (candidates.Count == 0) return new(dates, oldest);

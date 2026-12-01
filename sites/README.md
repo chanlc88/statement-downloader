@@ -22,6 +22,7 @@ app, and each file's `tests:` samples run with `dotnet test`.
 | [scana-energy](scana-energy.yaml) | SCANA Energy, GA natural gas | 2026-11-20 |
 | [synchrony](synchrony.yaml) | Synchrony store credit cards (Lowe's and others), last six statements, several cards on one login (a Chrome window; a code on new devices) | 2026-11-28 |
 | [us-bank](us-bank.yaml) | U.S. Bank credit card statements (a Chrome window; a code on new devices) | 2026-11-28 |
+| [vanguard](vanguard.yaml) | Vanguard brokerage and IRA statements, current and previous six years, several accounts on one login (a Chrome window; a code on new devices) | 2026-12-01 |
 | [westfield](westfield.yaml) | Westfield Insurance policy bills (a code on new devices) | 2026-11-24 |
 
 Format and how to write one: [docs/site-recipes.md](../docs/site-recipes.md).
