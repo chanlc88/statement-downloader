@@ -27,6 +27,8 @@ schedule:            # defaults for every account
   keepAliveDays: 0       # sign in every N days outside windows to keep sessions alive (0 = off)
   expiryWarningDays: 5   # warn when a remembered sign-in lapses within N days
   reminderHours: 24      # remind about open action-needed issues this often
+  # checkDay: saturday   # check every account together once a week instead (one summary; no daily reminders)
+  # checkHours: "02:00-07:00"  # the hours a weekly check may start; a missed week checks on a later night
 
 notifications:
   enabled: true          # false = send nothing (issues still show in the app)

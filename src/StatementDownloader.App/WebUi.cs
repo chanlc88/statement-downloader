@@ -65,6 +65,7 @@ public static class WebUi
             {
                 machine = Environment.MachineName,
                 documentsRoot = s.Config.DocumentsRoot,
+                weekly = await WeeklyView(s, ct),
                 accounts = views,
             });
         });
@@ -85,6 +86,7 @@ public static class WebUi
             return Results.Ok(new
             {
                 account = AccountView(st, runs, s, events, docs, sched, orders),
+                weekly = await WeeklyView(s, ct),
                 orders = orders.GroupBy(o => o.OrderDate.Year).OrderByDescending(g => g.Key)
                     .Select(g => new { year = g.Key, count = g.Count(), total = g.Sum(o => o.Total - o.RefundTotal), items = g.Sum(o => o.Items.Count) }),
                 documents = docs.OrderByDescending(d => d.DocumentDate).Select(d => new { d.Id, date = d.DocumentDate, d.StatementNumber, d.Amount, d.Path, d.Imported, d.Backfilled, d.ActionsRequested, d.FirstSeenUtc, review = d.Review, actions = d.Actions }),
@@ -526,6 +528,21 @@ public static class WebUi
             : new System.Diagnostics.ProcessStartInfo("xdg-open", [Path.GetDirectoryName(path)!]);
         start.UseShellExecute = false;
         System.Diagnostics.Process.Start(start)?.Dispose();
+    }
+
+    /// <summary>The weekly check, when accounts are checked together once a week; otherwise null.</summary>
+    private static async Task<object?> WeeklyView(AppServices s, CancellationToken ct)
+    {
+        if (s.Config.Schedule.WeeklyDay is not { } day) return null;
+        var (from, to) = s.Config.Schedule.CheckSpan;
+        return new
+        {
+            day = day.ToString(),
+            from = from.ToString("HH:mm"),
+            to = to.ToString("HH:mm"),
+            lastUtc = await s.Ticks.LastWeeklyCheckAsync(ct),
+            nextUtc = await s.Ticks.NextWeeklyCheckAsync(ct),
+        };
     }
 
     private static object AccountView(AccountStatus st, RunTracker runs, AppServices s, IReadOnlyList<AuthEvent> events,

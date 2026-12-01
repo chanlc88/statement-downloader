@@ -126,8 +126,12 @@ public static class SchedulePlanner
     {
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
         var checkGap = TimeSpan.FromHours(24.0 / Math.Max(1, defaults.ChecksPerDay));
+        // Checked once a week, all together: a window that opened since the last weekly check still
+        // counts, and anything not checked since yesterday is checked again.
+        var weekly = defaults.WeeklyDay is not null;
+        var extend = weekly ? WeeklyGraceDays : 0;
 
-        bool FullDue(TimeSpan gap) => account.Manual || state.LastFullCheckUtc is not { } last || now - last >= gap - TimeSpan.FromMinutes(5);
+        bool FullDue(TimeSpan gap) => account.Manual || state.LastFullCheckUtc is not { } last || now - last >= (weekly ? TimeSpan.FromHours(20) : gap) - TimeSpan.FromMinutes(5);
         DateTimeOffset StartOf(DateOnly d) => new(d.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(d.ToDateTime(TimeOnly.MinValue)));
 
         if (account.Manual && account.Schedule.Mode == ScheduleMode.Interval)
@@ -154,7 +158,7 @@ public static class SchedulePlanner
 
             case ScheduleMode.Window:
                 {
-                    var (start, end) = FixedWindow(account.Schedule.DayRange, today);
+                    var (start, end) = FixedWindow(account.Schedule.DayRange, today.AddDays(-extend));
                     if (account.Manual && today >= start && lastDocumentDate is { } last)
                     {
                         // The window describes availability. The statement may have closed before it opened.
@@ -174,18 +178,18 @@ public static class SchedulePlanner
 
                 if (quietMonths)
                 {
-                    var e = RollForward(estimate, today);
+                    var e = RollForward(estimate, today, extend);
                     return InOrBeforeWindow(e.WindowStart, e.WindowEnd, e.NextExpected);
                 }
 
-                if (today > estimate.WindowEnd.AddDays(defaults.OverdueGraceDays))
+                if (today > estimate.WindowEnd.AddDays(extend + defaults.OverdueGraceDays))
                     return new(FullDue(TimeSpan.FromDays(7)) ? PlannedRun.FullCheck : PlannedRun.None, SchedulePhase.Stale,
                         $"no new {account.KindWord} since {estimate.LastDocumentDate:yyyy-MM-dd}; weekly check",
                         state.StaleNoticeFor == estimate.NextExpected ? ScheduleNotice.None : ScheduleNotice.Stale, estimate.NextExpected);
 
-                if (today > estimate.WindowEnd)
+                if (today > estimate.WindowEnd.AddDays(extend))
                     return new(FullDue(TimeSpan.FromDays(1)) ? PlannedRun.FullCheck : PlannedRun.None, SchedulePhase.Overdue,
-                        $"expected by {estimate.WindowEnd:yyyy-MM-dd}; daily check",
+                        $"expected by {estimate.WindowEnd:yyyy-MM-dd}{(weekly ? "" : "; daily check")}",
                         state.OverdueNoticeFor == estimate.NextExpected ? ScheduleNotice.None : ScheduleNotice.Overdue, estimate.NextExpected);
 
                 return InOrBeforeWindow(estimate.WindowStart, estimate.WindowEnd, estimate.NextExpected);
@@ -193,7 +197,7 @@ public static class SchedulePlanner
 
         ScheduleDecision InOrBeforeWindow(DateOnly start, DateOnly end, DateOnly? expected)
         {
-            if (today >= start && today <= end)
+            if (today >= start && today <= end.AddDays(extend))
                 return FullDue(checkGap)
                     ? new(PlannedRun.FullCheck, SchedulePhase.InWindow, $"in window {start:MM-dd}–{end:MM-dd}", Expected: expected)
                     : new(PlannedRun.None, SchedulePhase.InWindow, "in window; checked recently", Expected: expected);
@@ -202,7 +206,8 @@ public static class SchedulePlanner
                 return new(PlannedRun.None, SchedulePhase.Quiet, $"next window {start:MM-dd}–{end:MM-dd}", Expected: expected);
 
             var preflight = start.AddDays(-defaults.PreflightDays);
-            if (today >= preflight && today < start)
+            // A weekly check finds sign-in trouble along with everything else: no separate sign-in first.
+            if (!weekly && today >= preflight && today < start)
                 return state.LastSignInAttemptUtc is { } s && s >= StartOf(preflight)
                     ? new(PlannedRun.None, SchedulePhase.Preflight, "pre-flight sign-in done", Expected: expected)
                     : new(PlannedRun.SignInOnly, SchedulePhase.Preflight, $"pre-flight sign-in before window opens {start:yyyy-MM-dd}", Expected: expected);
@@ -214,11 +219,60 @@ public static class SchedulePlanner
         }
     }
 
-    /// <summary>The estimate's window moved on by whole cycles until it ends today or later.</summary>
-    public static CycleEstimate RollForward(CycleEstimate e, DateOnly today)
+    /// <summary>
+    /// When the weekly check is set: the start of the week's check (the check day at the start of the
+    /// check hours) at or before <paramref name="now"/>.
+    /// </summary>
+    public static DateTimeOffset WeeklySlot(ScheduleDefaults d, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var day = d.WeeklyDay ?? throw new InvalidOperationException("No weekly check day is set.");
+        var local = TimeZoneInfo.ConvertTime(now, zone);
+        var date = DateOnly.FromDateTime(local.DateTime);
+        while (date.DayOfWeek != day) date = date.AddDays(-1);
+        var at = date.ToDateTime(d.CheckSpan.From);
+        if (at > local.DateTime) at = at.AddDays(-7);
+        return new DateTimeOffset(at, zone.GetUtcOffset(at));
+    }
+
+    /// <summary>Whether <paramref name="now"/> is inside the check hours.</summary>
+    public static bool InCheckHours(ScheduleDefaults d, DateTimeOffset now, TimeZoneInfo zone)
+    {
+        var (from, to) = d.CheckSpan;
+        var t = TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
+        return from < to ? t >= from && t < to : t >= from || t < to;
+    }
+
+    /// <summary>
+    /// Whether the weekly check should run now: inside the check hours, and none has run since this
+    /// week's check day began (so a missed one runs in the check hours of a later day).
+    /// </summary>
+    public static bool WeeklyCheckDue(ScheduleDefaults d, DateTimeOffset now, TimeZoneInfo zone, DateTimeOffset? lastRun) =>
+        d.WeeklyDay is not null && InCheckHours(d, now, zone) && (lastRun is not { } last || last < WeeklySlot(d, now, zone));
+
+    /// <summary>When the next weekly check can start: now's slot if it hasn't run yet, otherwise next week's.</summary>
+    public static DateTimeOffset NextWeeklyCheck(ScheduleDefaults d, DateTimeOffset now, TimeZoneInfo zone, DateTimeOffset? lastRun)
+    {
+        var slot = WeeklySlot(d, now, zone);
+        if (lastRun is { } last && last >= slot) return slot.AddDays(7);
+        if (InCheckHours(d, now, zone)) return now;
+        // Missed: the next time the check hours begin.
+        var local = TimeZoneInfo.ConvertTime(now, zone);
+        var at = DateOnly.FromDateTime(local.DateTime).ToDateTime(d.CheckSpan.From);
+        if (at <= local.DateTime) at = at.AddDays(1);
+        return new DateTimeOffset(at, zone.GetUtcOffset(at));
+    }
+
+    /// <summary>
+    /// When accounts are checked once a week: how many days after a window ends it still counts as
+    /// open, so a window that falls between two weekly checks is checked at the second.
+    /// </summary>
+    public const int WeeklyGraceDays = 6;
+
+    /// <summary>The estimate's window moved on by whole cycles until it ends (plus <paramref name="graceDays"/>) today or later.</summary>
+    public static CycleEstimate RollForward(CycleEstimate e, DateOnly today, int graceDays = 0)
     {
         var monthly = e.IntervalDays is >= 26 and <= 34;
-        for (var i = 1; e.WindowEnd < today && i < 1000; i++)
+        for (var i = 1; e.WindowEnd.AddDays(graceDays) < today && i < 1000; i++)
         {
             var next = monthly ? e.NextExpected.AddMonths(1) : e.NextExpected.AddDays(e.IntervalDays);
             e = e with { NextExpected = next, WindowStart = next.AddDays(-e.SpreadDays), WindowEnd = next.AddDays(e.SpreadDays) };

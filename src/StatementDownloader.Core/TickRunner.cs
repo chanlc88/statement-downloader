@@ -40,7 +40,24 @@ public sealed class TickRunner(
             return [];
         }
 
+        // Checked once a week, all together: between those checks only held notifications go out.
+        var weekly = config.Schedule.WeeklyDay is not null;
+        // Just turned on (edited in config.yaml): accounts were being checked until now, so the first is the coming check day.
+        if (weekly && await LastWeeklyCheckAsync(ct) is null) await StartWeeklyAsync(ct);
+        if (weekly && !SchedulePlanner.WeeklyCheckDue(config.Schedule, clock.GetUtcNow(), zone, await LastWeeklyCheckAsync(ct)))
+        {
+            await notify.SendDueAsync(ct);
+            return [];
+        }
+        if (weekly)
+        {
+            log.LogInformation("Weekly check: checking every account that could have something new.");
+            notify.BeginBatch();
+        }
+
         var reports = new List<RunReport>();
+        try
+        {
         foreach (var account in config.Accounts.Where(a => a.Enabled))
         {
             try
@@ -73,9 +90,37 @@ public sealed class TickRunner(
                 }, ct);
             }
         }
+        }
+        finally
+        {
+            if (weekly)
+            {
+                // Recorded even when cancelled part-way, so a stopped check doesn't start again within the hour.
+                await JsonFile.WriteAsync(WeeklyFile, new WeeklyCheckState { LastRunUtc = clock.GetUtcNow() }, CancellationToken.None);
+                await notify.FlushBatchAsync(links.Dashboard, CancellationToken.None);
+            }
+        }
         await notify.SendDueAsync(ct);
         return reports;
     }
+
+    private string WeeklyFile => paths.File("weekly-check.json");
+
+    /// <summary>
+    /// Starts weekly checking from now: accounts were checked in their own windows until now, so the
+    /// first weekly check is on the coming check day, not straight away.
+    /// </summary>
+    public Task StartWeeklyAsync(CancellationToken ct = default) =>
+        JsonFile.WriteAsync(WeeklyFile, new WeeklyCheckState { LastRunUtc = clock.GetUtcNow() }, ct);
+
+    /// <summary>When the last weekly check ran (null: never).</summary>
+    public async Task<DateTimeOffset?> LastWeeklyCheckAsync(CancellationToken ct = default) =>
+        (await JsonFile.ReadAsync<WeeklyCheckState>(WeeklyFile, ct))?.LastRunUtc;
+
+    /// <summary>When the next weekly check can start, or null when accounts are checked in their own windows.</summary>
+    public async Task<DateTimeOffset?> NextWeeklyCheckAsync(CancellationToken ct = default) =>
+        config.Schedule.WeeklyDay is null ? null
+        : SchedulePlanner.NextWeeklyCheck(config.Schedule, clock.GetUtcNow(), zone, await LastWeeklyCheckAsync(ct));
 
     /// <summary>Runs one account now regardless of schedule (Check now / Sign in now).</summary>
     public async Task<RunReport> RunNowAsync(AccountConfig account, bool interactive, CancellationToken ct = default, bool capture = false)
@@ -274,7 +319,8 @@ public sealed class TickRunner(
         var estimate = CycleEstimator.Estimate(docs.Select(d => d.DocumentDate), delays, config.Schedule.MinSpreadDays, config.Schedule.MaxSpreadDays, quiet);
         // A quiet period that passed without one isn't late: the next one is expected a cycle on.
         if (quiet && estimate is not null)
-            estimate = SchedulePlanner.RollForward(estimate, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime));
+            estimate = SchedulePlanner.RollForward(estimate, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).DateTime),
+                config.Schedule.WeeklyDay is null ? 0 : SchedulePlanner.WeeklyGraceDays);
         return (estimate, docs);
     }
 
@@ -380,4 +426,9 @@ public sealed class TickRunner(
             catch (IOException) { return null; }
         }
     }
+}
+
+public sealed class WeeklyCheckState
+{
+    public DateTimeOffset? LastRunUtc { get; set; }
 }
