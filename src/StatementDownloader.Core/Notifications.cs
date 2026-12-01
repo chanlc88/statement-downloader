@@ -181,8 +181,92 @@ public sealed class NotificationCenter(
         return results;
     }
 
+    private readonly object _batchLock = new();
+    private List<(Notification N, string? IssueKey)>? _batch;
+
+    /// <summary>
+    /// Collects notifications instead of sending them, until <see cref="FlushBatchAsync"/> sends them
+    /// as one summary (the weekly check).
+    /// </summary>
+    public void BeginBatch()
+    {
+        lock (_batchLock) _batch = [];
+    }
+
+    /// <summary>
+    /// Ends a batch: sends one summary per account group of what it collected, with the action-needed
+    /// issues still open from before. Held for quiet hours like any other notification.
+    /// </summary>
+    public async Task FlushBatchAsync(string? link = null, CancellationToken ct = default)
+    {
+        List<(Notification N, string? IssueKey)> items;
+        lock (_batchLock) { items = _batch ?? []; _batch = null; }
+        var now = clock.GetUtcNow();
+        var raised = items.Select(i => i.IssueKey).OfType<string>().ToHashSet();
+        var stillOpen = await JsonFile.UpdateAsync<NotificationData, List<Notification>>(FilePath, data =>
+        {
+            // Raised and resolved in the same check: nothing to say.
+            items.RemoveAll(i => i.IssueKey is { } k && !data.Issues.Any(x => x.Key == k && x.IsOpen));
+            var open = new List<Notification>();
+            foreach (var i in data.Issues.Where(i => i.IsOpen && i.Level == NotificationLevel.ActionNeeded && !raised.Contains(i.Key)))
+            {
+                i.LastSentUtc = now; i.Reminders++;
+                var days = (int)(now - i.OpenedUtc).TotalDays;
+                open.Add(new Notification { Level = i.Level, Title = i.Title, Message = i.Message + (days >= 1 ? $" (open for {days} day{(days == 1 ? "" : "s")})" : ""), AccountId = i.AccountId, Link = i.Link });
+            }
+            return open;
+        }, ct);
+
+        var all = items.Select(i => (i.N, Old: false)).Concat(stillOpen.Select(n => (N: n, Old: true))).ToList();
+        foreach (var group in all.GroupBy(x => GroupOf(x.N), StringComparer.OrdinalIgnoreCase))
+        {
+            var shown = group.Where(x => MutedBecause(x.N) is null).ToList();
+            if (shown.Count == 0) continue;
+            var summary = WeeklySummary(shown, group.Key, link);
+            if (QuietUntil(now) is { } until)
+            {
+                await JsonFile.UpdateAsync<NotificationData>(FilePath, d => d.Held.Add(new HeldNotification { Notification = summary, ReleaseAfterUtc = until, QueuedUtc = now }), ct);
+                log.LogInformation("Held notification until {Until}: {Title}", until, summary.Title);
+            }
+            else await SendNowAsync(summary, ct);
+        }
+    }
+
+    private static Notification WeeklySummary(IReadOnlyList<(Notification N, bool Old)> items, string? group, string? link)
+    {
+        var needs = items.Where(x => x.N.Level == NotificationLevel.ActionNeeded).ToList();
+        var heads = items.Where(x => x.N.Level == NotificationLevel.HeadsUp).ToList();
+        var info = items.Where(x => x.N.Level == NotificationLevel.Info).ToList();
+        var lines = new List<string>();
+        void Section(string heading, IEnumerable<(Notification N, bool Old)> list)
+        {
+            var l = list.ToList();
+            if (l.Count == 0) return;
+            if (lines.Count > 0) lines.Add("");
+            lines.Add(heading);
+            lines.AddRange(l.Select(x => $"• {(x.Old ? "Still open: " : "")}{x.N.Title} — {x.N.Message}"));
+        }
+        Section("Needs you:", needs.OrderBy(x => x.Old));
+        Section("Heads up:", heads);
+        Section("For your information:", info);
+        var counts = new List<string>();
+        if (needs.Count > 0) counts.Add($"{needs.Count} need{(needs.Count == 1 ? "s" : "")} you");
+        if (heads.Count > 0) counts.Add($"{heads.Count} heads-up");
+        if (info.Count > 0) counts.Add($"{info.Count} update{(info.Count == 1 ? "" : "s")}");
+        return new Notification
+        {
+            Level = needs.Count > 0 ? NotificationLevel.ActionNeeded : heads.Count > 0 ? NotificationLevel.HeadsUp : NotificationLevel.Info,
+            Group = group,
+            Title = $"Weekly check: {string.Join(", ", counts)}" + (group is { } g ? $" — {g}" : ""),
+            Message = string.Join("\n", lines),
+            Link = link,
+        };
+    }
+
     public async Task NotifyAsync(Notification n, CancellationToken ct = default, string? issueKey = null)
     {
+        lock (_batchLock)
+            if (_batch is not null) { _batch.Add((n, issueKey)); return; }
         var now = clock.GetUtcNow();
         DateTimeOffset? holdUntil = null;
         var digest = false;
@@ -205,10 +289,12 @@ public sealed class NotificationCenter(
         if (QuietUntil(now) is not null) return;
 
         var interval = TimeSpan.FromHours(Math.Max(1, defaults.ReminderHours));
+        // With a weekly check, open issues are listed in its summary instead of reminded about daily.
+        var remind = defaults.WeeklyDay is null;
         var (reminders, released) = await JsonFile.UpdateAsync<NotificationData, (List<Notification>, List<HeldNotification>)>(FilePath, data =>
         {
             var due = new List<Notification>();
-            foreach (var i in data.Issues.Where(i => i.IsOpen && i.Level == NotificationLevel.ActionNeeded && now - (i.LastSentUtc ?? i.OpenedUtc) >= interval))
+            foreach (var i in data.Issues.Where(i => remind && i.IsOpen && i.Level == NotificationLevel.ActionNeeded && now - (i.LastSentUtc ?? i.OpenedUtc) >= interval))
             {
                 i.LastSentUtc = now; i.Reminders++;
                 var days = (int)(now - i.OpenedUtc).TotalDays;

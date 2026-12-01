@@ -32,15 +32,19 @@ signIn:
 documents:
   steps:
     - goto: https://olui2.fs.ml.com/Records/Statements.aspx
+    # The list reloads in place after a choice, so each wait checks that the new list is in:
+    # twelve months always include a January and a July statement ("Most recent" shows one month),
     - select: '#ddlTimeFrame'
       option: 'Prior 12 months'
-    - waitFor: "#IndividualStatementGrid_tablei_1 tr[id^='IndividualStatementGrid_tr']"
+    - waitFor: "#IndividualStatementGrid_tablei_1:has(input[stmtdate^='01/']):has(input[stmtdate^='07/'])"
       timeout: 60s
+  # and a year's list has only that year's dates (skipped after the timeout for a year with none).
   years:
     - select: '#ddlTimeFrame'
       option: '{year}'
-    - waitFor: "#IndividualStatementGrid_tablei_1 input[stmtdate$='/{year}']"
-      timeout: 60s
+    - waitFor: "#IndividualStatementGrid_tablei_1:has(input[stmtdate$='/{year}']):not(:has(input[stmtdate]:not([stmtdate$='/{year}'])))"
+      timeout: 45s
+      optional: true
   list:
     rows: "#IndividualStatementGrid_tablei_1 tr[id^='IndividualStatementGrid_tr']:has(span:has-text('{account}')):has(a:text-is('{statement}'))"
     date: { column: 3, pattern: '(\d{2}/\d{2}/\d{4})' }
@@ -48,14 +52,20 @@ documents:
   download: popup
 
 parse:
-  require: 'YOUR MERRILL EDGE REPORT'
-  # "YOUR MERRILL EDGE REPORT October 01, 2026 - October 30, 2026"
-  date: 'YOUR MERRILL EDGE REPORT [A-Z][a-z]+ \d{1,2}, \d{4} - ([A-Z][a-z]+ \d{1,2}, \d{4})'
-  # "Primary Account: 123-45678" (the number may contain letters)
-  accountNumber: 'Primary Account: ([0-9A-Z]{3}-[0-9A-Z]{5})\b'
+  require: 'Merrill EDGE'
+  # "YOUR MERRILL EDGE REPORT October 01, 2026 - October 30, 2026" (sometimes "2023 -September");
+  # statements before December 2019: "CMA® ACCOUNT ... May 01, 2019 - May 31, 2019".
+  date:
+    - 'YOUR MERRILL EDGE REPORT [A-Z][a-z]+ \d{1,2}, \d{4} ?- ?([A-Z][a-z]+ \d{1,2}, \d{4})'
+    - 'ACCOUNT .{0,120}?[A-Z][a-z]+ \d{2}, \d{4} ?- ?([A-Z][a-z]+ \d{1,2}, \d{4})'
+  # "Primary Account: 123-45678" or "ACCOUNT NUMBER:123-45678" (the number may contain letters)
+  accountNumber:
+    - 'Primary Account: ([0-9A-Z]{3}-[0-9A-Z]{5})\b'
+    - 'ACCOUNT NUMBER: ?([0-9A-Z]{3}-[0-9A-Z]{5})\b'
   accountOption: account
-  # "Net Portfolio Value $1,031.00 $1,000.00 $31.00": this month, last month, change
-  amount: 'Net Portfolio Value (\$[\d,]+\.\d{2})'
+  # "Net Portfolio Value $1,031.00 $1,000.00 $31.00" (this month, last month, change), or
+  # "Net Portfolio Value: $1,031.00"
+  amount: 'Net Portfolio Value:? (\$[\d,]+\.\d{2})'
 
 # Checked by the test suite. Made-up numbers only; text is in the order `pdf-text` prints it.
 tests:
@@ -70,6 +80,17 @@ tests:
         December 31, 2019 PORTFOLIO SUMMARY December 31 November 29 Month Change Net Portfolio Value
         $2,062.00 $2,000.00 $62.00 ACCOUNT NUMBER:12A-45678
       expect: { date: 2019-12-31, amount: 2062.00, accountNumber: '12A-45678' }
+    - text: >-
+        + n Primary Account: 12A-45678 12/22 1Q23 2Q23 7/23 8/23 9/23 YOUR MERRILL EDGE REPORT September
+        01, 2023 -September 29, 2023 PORTFOLIO SUMMARY September 29 August 31 Month Change Net
+        Portfolio Value $1,031.00 $1,000.00 $31.00
+      expect: { date: 2023-09-29, amount: 1031.00, accountNumber: '12A-45678' }
+    - text: >-
+        + 24-Hour Assistance: (800) 000-0000 Access Code: 00-00000 n CMA® ACCOUNT This account is
+        enrolled in the Preferred Rewards tier May 01, 2019 - May 31, 2019 Online at:
+        www.merrilledge.com Net Portfolio Value: $1,031.00 ACCOUNT NUMBER:12A-45678 A N OTHER Your
+        Merrill Office: Merrill EDGE P.O. BOX 0000
+      expect: { date: 2019-05-31, amount: 1031.00, accountNumber: '12A-45678' }
     - text: 'SYNCHRONY BANK New Balance as of 12/12/2026 $31.00'
       expect: null
   rows:

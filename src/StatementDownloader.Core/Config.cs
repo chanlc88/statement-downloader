@@ -87,6 +87,40 @@ public sealed class ScheduleDefaults
     public int ExpiryWarningDays { get; set; } = 5;
     /// <summary>Hours between reminders for open action-needed issues.</summary>
     public int ReminderHours { get; set; } = 24;
+
+    /// <summary>
+    /// e.g. "saturday": check every account together once a week, starting that day, instead of each
+    /// one during its own window. What turns up comes in one summary, open issues included. Null or
+    /// empty: each account is checked during its own window.
+    /// </summary>
+    public string? CheckDay { get; set; }
+    /// <summary>
+    /// e.g. "02:00-07:00": the hours a weekly check may start. A week whose check day passed without
+    /// one (the computer was off) checks in these hours on a later day, never outside them.
+    /// </summary>
+    public string CheckHours { get; set; } = "02:00-07:00";
+
+    /// <summary>The weekly check day, or null when accounts are checked in their own windows.</summary>
+    public DayOfWeek? WeeklyDay => ParseDay(CheckDay);
+
+    public static DayOfWeek? ParseDay(string? day) =>
+        string.IsNullOrWhiteSpace(day) ? null
+        : Enum.TryParse<DayOfWeek>(day.Trim(), ignoreCase: true, out var d) && Enum.IsDefined(d) ? d
+        : throw new InvalidDataException($"schedule.checkDay: '{day}' isn't a day of the week (e.g. saturday).");
+
+    /// <summary>The start and end of <see cref="CheckHours"/>.</summary>
+    public (TimeOnly From, TimeOnly To) CheckSpan => ParseHours(CheckHours);
+
+    public static (TimeOnly From, TimeOnly To) ParseHours(string? hours)
+    {
+        var m = System.Text.RegularExpressions.Regex.Match(hours ?? "", @"^\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*$");
+        if (!m.Success || int.Parse(m.Groups[1].Value) > 23 || int.Parse(m.Groups[3].Value) > 23 || int.Parse(m.Groups[2].Value) > 59 || int.Parse(m.Groups[4].Value) > 59)
+            throw new InvalidDataException($"schedule.checkHours: '{hours}' should look like 02:00-07:00.");
+        var from = new TimeOnly(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value));
+        var to = new TimeOnly(int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value));
+        if (from == to) throw new InvalidDataException("schedule.checkHours: the start and end are the same.");
+        return (from, to);
+    }
 }
 
 public sealed class NotificationConfig
@@ -270,6 +304,8 @@ public static class ConfigLoader
         }
         if (config.Notifications.Groups.Keys.GroupBy(k => k.Trim(), StringComparer.OrdinalIgnoreCase).FirstOrDefault(x => x.Count() > 1) is { } dup)
             errors.Add($"notifications.groups: '{dup.Key}' is listed more than once.");
+        try { _ = config.Schedule.WeeklyDay; _ = config.Schedule.CheckSpan; }
+        catch (InvalidDataException ex) { errors.Add(ex.Message); }
         var r = config.Receipts;
         if (r.DefaultEntity is { } de && !r.EntitiesFor(config).Contains(de, StringComparer.OrdinalIgnoreCase))
             errors.Add($"receipts.defaultEntity: '{de}' isn't one of the entities ({string.Join(", ", r.EntitiesFor(config))}).");

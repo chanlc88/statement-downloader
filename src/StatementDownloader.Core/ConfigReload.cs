@@ -28,6 +28,7 @@ public static class ConfigReload
         s.PreflightDays = f.PreflightDays; s.ChecksPerDay = f.ChecksPerDay; s.OverdueGraceDays = f.OverdueGraceDays;
         s.MinSpreadDays = f.MinSpreadDays; s.MaxSpreadDays = f.MaxSpreadDays; s.KeepAliveDays = f.KeepAliveDays;
         s.ExpiryWarningDays = f.ExpiryWarningDays; s.ReminderHours = f.ReminderHours;
+        s.CheckDay = f.CheckDay; s.CheckHours = f.CheckHours;
 
         var n = live.Notifications; var fn = fresh.Notifications;
         n.Enabled = fn.Enabled; n.Groups = fn.Groups; n.Routes = fn.Routes;

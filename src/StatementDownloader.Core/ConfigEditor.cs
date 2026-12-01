@@ -86,18 +86,25 @@ public static class ConfigEditor
     /// <paramref name="value"/>'s first item goes on the key's line; the rest are lines below it,
     /// indented relative to the key.
     /// </summary>
-    private static string SetNotificationsEntry(string yaml, string key, IReadOnlyList<string>? value, bool atTop)
+    private static string SetNotificationsEntry(string yaml, string key, IReadOnlyList<string>? value, bool atTop) =>
+        SetSectionEntry(yaml, "notifications", key, value, atTop);
+
+    /// <summary>Sets (or with null removes) one key of <c>schedule</c>, e.g. <c>checkDay</c>.</summary>
+    public static string SetScheduleEntry(string yaml, string key, string? rawValue) =>
+        SetSectionEntry(yaml, "schedule", key, rawValue is null ? null : [rawValue], atTop: false);
+
+    private static string SetSectionEntry(string yaml, string section, string key, IReadOnlyList<string>? value, bool atTop)
     {
         var lines = Split(yaml, out var nl);
-        var start = lines.FindIndex(l => Regex.IsMatch(l, @"^notifications\s*:"));
-        if (start >= 0 && !Regex.IsMatch(lines[start], @"^notifications\s*:\s*(\{\s*\})?\s*(#.*)?$"))
-            throw new InvalidDataException("Settings can only change notifications written as a block ('notifications:' on its own line). Edit config.yaml by hand.");
+        var start = lines.FindIndex(l => Regex.IsMatch(l, $@"^{section}\s*:"));
+        if (start >= 0 && !Regex.IsMatch(lines[start], $@"^{section}\s*:\s*(\{{\s*\}})?\s*(#.*)?$"))
+            throw new InvalidDataException($"Settings can only change {section} written as a block ('{section}:' on its own line). Edit config.yaml by hand.");
         if (start < 0)
         {
             if (value is null) return yaml;
             var accounts = lines.FindIndex(l => Regex.IsMatch(l, @"^accounts\s*:"));
             var at = accounts >= 0 ? accounts : lines.Count;
-            lines.InsertRange(at, accounts >= 0 ? ["notifications:", ""] : ["", "notifications:"]);
+            lines.InsertRange(at, accounts >= 0 ? [$"{section}:", ""] : ["", $"{section}:"]);
             start = accounts >= 0 ? at : at + 1;
         }
         else lines[start] = Regex.Replace(lines[start], @"\s*\{\s*\}", "");
