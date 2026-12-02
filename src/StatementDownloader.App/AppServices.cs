@@ -91,7 +91,8 @@ public static class HistoryImport
     /// <summary>
     /// Records the account's files already on disk, and corrects what SD already knows about them: a
     /// recorded file that was moved or renamed gets its new path, and an imported one (whose date came
-    /// from the file, not the site) gets the date read now. Waits for any running check first (up to
+    /// from the file, not the site) gets the date read now; an imported record whose file was replaced by
+    /// another recorded one is dropped. Waits for any running check first (up to
     /// <paramref name="lockWait"/>, default 15 minutes): a check comparing against a half-imported
     /// history would download statements the import is about to record.
     /// </summary>
@@ -103,12 +104,17 @@ public static class HistoryImport
         var existing = (await s.Documents.GetAsync(account.Id, ct)).ToList();
         var parser = s.Sites.GetValueOrDefault(account.Site) is IHasDocumentParser p ? p.Parser : null;
         int added = 0, skipped = 0, updated = 0;
+        var hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (path, fileDate) in HistoryImporter.Scan(s.Config.DocumentsRoot, account).OrderBy(x => x.Date))
         {
             var hash = await DocumentFiler.HashAsync(path, ct);
-            var known = existing.FirstOrDefault(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase))
-                ?? existing.FirstOrDefault(d => d.Sha256 == hash);
-            if (known is not null && !known.Imported && (string.Equals(known.Path, path, StringComparison.OrdinalIgnoreCase) || File.Exists(known.Path)))
+            hashes[Full(path)] = hash;
+            // The record of this very file (same content, here or moved from a path that's gone) comes
+            // before one that only shares the name, which may describe a file this one replaced.
+            var known = existing.FirstOrDefault(d => d.Sha256 == hash
+                    && (Same(d.Path, path) || !File.Exists(d.Path)))
+                ?? existing.FirstOrDefault(d => Same(d.Path, path));
+            if (known is not null && !known.Imported && (Same(known.Path, path) || File.Exists(known.Path)))
             {
                 skipped++;
                 continue;
@@ -124,7 +130,7 @@ public static class HistoryImport
             {
                 // A downloaded statement keeps the site's date; only a moved file's path changes.
                 var changed = false;
-                if (!string.Equals(known.Path, path, StringComparison.OrdinalIgnoreCase) && !File.Exists(known.Path)) { known.Path = path; changed = true; }
+                if (!Same(known.Path, path) && !File.Exists(known.Path)) { known.Path = path; changed = true; }
                 if (known.Imported && known.Sha256 == hash && known.DocumentDate != date)
                 {
                     known.DocumentDate = date;
@@ -153,6 +159,17 @@ public static class HistoryImport
             existing.Add(record);
             added++;
         }
+        // An imported record whose file was replaced by another recorded file (e.g. a misnamed
+        // statement moved onto its name) describes nothing on disk any more.
+        foreach (var stale in existing.Where(d => d.Imported && hashes.TryGetValue(Full(d.Path), out var now) && now != d.Sha256
+                     && existing.Any(o => o != d && o.Sha256 == now && Same(o.Path, d.Path))).ToList())
+        {
+            await s.Documents.RemoveAsync(stale.Id, ct);
+            updated++;
+        }
         return (added, skipped, updated);
     }
+
+    private static string Full(string path) => Path.GetFullPath(path);
+    private static bool Same(string a, string b) => string.Equals(Full(a), Full(b), StringComparison.OrdinalIgnoreCase);
 }

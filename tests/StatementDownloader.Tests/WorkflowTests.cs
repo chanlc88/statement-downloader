@@ -167,6 +167,29 @@ public sealed class WorkflowTests : IDisposable
         Assert.Equal((new DateOnly(2026, 4, 30), file), (after.DocumentDate, Path.GetFullPath(after.Path)));
     }
 
+    [Fact]
+    public async Task History_import_follows_a_misnamed_file_moved_onto_a_wrong_copy()
+    {
+        var s = Services(Echo("recorded"));
+        var bills = Path.Combine(_dir, "docs", "Bills");
+        Directory.CreateDirectory(bills);
+        // "June" held a copy of September; the real June was misnamed as April and is now moved onto June.
+        var june = Path.Combine(bills, "2026-06-20-Water.pdf");
+        await File.WriteAllTextAsync(june, "june statement");
+        var wrongCopy = new DocumentRecord { AccountId = "water", DocumentDate = new(2026, 9, 20), Imported = true, Path = june, Sha256 = "september" };
+        var real = new DocumentRecord
+        {
+            AccountId = "water", DocumentDate = new(2026, 6, 20), Imported = true,
+            Path = Path.Combine(bills, "2026-04-20-Water.pdf"), Sha256 = await DocumentFiler.HashAsync(june),
+        };
+        await s.Documents.AddAsync(wrongCopy);
+        await s.Documents.AddAsync(real);
+
+        Assert.Equal((0, 0, 2), await HistoryImport.RunAsync(s, s.Account("water")));
+        var left = Assert.Single(await s.Documents.GetAsync("water"));
+        Assert.Equal((real.Id, new DateOnly(2026, 6, 20), june), (left.Id, left.DocumentDate, Path.GetFullPath(left.Path)));
+    }
+
     // ---- a re-download of a statement already in the folder
 
     private (DocumentFiler Filer, AccountConfig Account, string Target, FoundDocument Download) Regenerated(decimal amount)

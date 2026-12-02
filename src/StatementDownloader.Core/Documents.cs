@@ -64,6 +64,7 @@ public interface IDocumentStore
     Task<IReadOnlyList<DocumentRecord>> GetAsync(string? accountId = null, CancellationToken ct = default);
     Task AddAsync(DocumentRecord record, CancellationToken ct = default);
     Task UpdateAsync(DocumentRecord record, CancellationToken ct = default);
+    Task RemoveAsync(string id, CancellationToken ct = default);
 }
 
 public sealed class JsonDocumentStore(AppPaths paths) : IDocumentStore
@@ -85,6 +86,9 @@ public sealed class JsonDocumentStore(AppPaths paths) : IDocumentStore
             var i = all.FindIndex(d => d.Id == record.Id);
             if (i >= 0) all[i] = record; else all.Add(record);
         }, ct);
+
+    public Task RemoveAsync(string id, CancellationToken ct = default) =>
+        JsonFile.UpdateAsync<List<DocumentRecord>>(FilePath, all => all.RemoveAll(d => d.Id == id), ct);
 }
 
 /// <summary>Renders folder / file-name templates and reads dates back out of existing file names.</summary>
