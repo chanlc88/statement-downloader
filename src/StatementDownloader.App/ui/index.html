@@ -943,7 +943,7 @@ function scheduleText(a) {
 function manualScheduleText(a) {
   const e = a.estimate, k = esc(a.kind);
   const when = e ? `The next is expected around <b>${day(e.nextExpected)}</b>. ` : "";
-  return `${when}SD doesn't sign in to this account: when a ${k} is due it tells you, and you bring it in, with Claude in your browser or by downloading it and choosing <b>Import a PDF</b>.`;
+  return `${when}SD doesn't sign in to this account: when a ${k} is due it tells you, and you download it yourself and choose <b>Import a PDF</b>.`;
 }
 
 function accountHead(a) {
@@ -1696,7 +1696,7 @@ function editorHtml(a) {
       <div><label class="check"><input type="checkbox" id="f-notify" ${a.notify ? "checked" : ""} data-original="${a.notify}"> Send notifications for this account</label>
         <div class="hint">They go to its group's addresses (<a href="/settings#notifications" data-nav>Notification settings</a>). Off: nothing is sent for it; problems still show under Issues.</div></div>
       <div><label class="check"><input type="checkbox" id="f-manual" ${a.manual ? "checked" : ""} data-original="${!!a.manual}"> I bring its statements; SD doesn't sign in</label>
-        <div class="hint">For a site that objects to SD's browser. SD still tells you when one is due and lists what's missing; get them with Claude in your browser, or download them and use Import a PDF on the account's page.</div></div>
+        <div class="hint">For a site that objects to SD's browser. SD still tells you when one is due and lists what's missing; download them yourself and use Import a PDF on the account's page. Don't let any automated tool or assistant use the site for you: sites like this flag that activity even after you've signed in.</div></div>
     </section>` : ""}`;
 }
 

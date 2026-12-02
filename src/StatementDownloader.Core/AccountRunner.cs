@@ -175,7 +175,7 @@ public sealed class AccountRunner(
     }
 
     /// <summary>
-    /// Files a document the person brought (downloaded themselves, or with Claude in their browser) the
+    /// Files a document the person downloaded themselves the
     /// way a downloaded one is filed: named and placed by the account's settings and recorded. One newer
     /// than every document on record counts as new (notice, review, actions); an older one fills a gap
     /// quietly. Returns null when it's already on record (the temp file is then deleted).

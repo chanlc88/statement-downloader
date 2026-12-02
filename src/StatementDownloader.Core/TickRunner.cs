@@ -368,7 +368,7 @@ public sealed class TickRunner(
             Level = NotificationLevel.HeadsUp,
             AccountId = account.Id,
             Title = $"{account.DisplayName}: {kind} {(late ? "is late" : "due")}",
-            Message = $"The next {kind} was expected around {expected:yyyy-MM-dd}. SD doesn't sign in to this account: bring it in (for example with Claude in your browser), or download it and choose Import a PDF on the account's page.",
+            Message = $"The next {kind} was expected around {expected:yyyy-MM-dd}. SD doesn't sign in to this account: download it yourself and choose Import a PDF on the account's page.",
             Link = links.Account(account.Id),
         }, ct);
     }

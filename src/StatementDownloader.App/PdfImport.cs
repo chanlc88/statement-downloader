@@ -8,8 +8,7 @@ namespace StatementDownloader.App;
 public sealed record PdfImportResult(string Outcome, string Message, DateOnly? Date = null, string? Path = null, bool Backfilled = false, decimal? Amount = null);
 
 /// <summary>
-/// Imports a PDF the person brought for an account (downloaded themselves, or with Claude in their
-/// browser). It's read with the account's recipe, checked against the account, then filed and
+/// Imports a PDF the person downloaded themselves for an account. It's read with the account's recipe, checked against the account, then filed and
 /// recorded like a downloaded one.
 /// </summary>
 public static class PdfImport

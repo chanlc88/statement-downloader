@@ -527,6 +527,6 @@ statements; SD doesn't sign in*) is never signed in to, checked or filled by SD:
   names, files and records it like a download. One newer than everything on record
   counts as new (notice, review, actions); an older one fills a gap quietly. The same
   statement twice is reported as already on record.
-- Getting the PDFs is up to the person: download them in their own browser, or have
-  an assistant with browser access (such as Claude in Chrome) fetch the missing ones
-  and post them to the import endpoint.
+- The person downloads the PDFs themselves. Don't have an automated tool or a
+  browser assistant use the site for them: a site that flags SD's browser can also
+  flag that activity after a normal sign-in and lock the account.

@@ -492,7 +492,7 @@ public static class WebUi
         var a = st.Account;
         if (a.Manual)
             return new { mode = "you-bring", title = "You bring these",
-                detail = $"SD doesn't sign in to this account. When a {a.KindWord} is due, it tells you; get it with Claude in your browser, or download it and choose Import a PDF." };
+                detail = $"SD doesn't sign in to this account. When a {a.KindWord} is due, it tells you; download it yourself and choose Import a PDF." };
         var site = s.Sites.GetValueOrDefault(a.Site);
         if (site?.NeedsPerson == true)
             return new { mode = "every-time", title = "Needs you every time",
