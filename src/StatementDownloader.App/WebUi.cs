@@ -318,8 +318,8 @@ public static class WebUi
 
         write.MapPost("/accounts/{id}/import-history", async (string id, AppServices s, CancellationToken ct) =>
         {
-            var (added, skipped) = await HistoryImport.RunAsync(s, s.Account(id), ct);
-            return Results.Ok(new { added, skipped });
+            var (added, skipped, updated) = await HistoryImport.RunAsync(s, s.Account(id), ct);
+            return Results.Ok(new { added, skipped, updated });
         });
 
         write.MapPost("/review/{docId}/{decision}", async (string docId, string decision, AppServices s, CancellationToken ct) =>

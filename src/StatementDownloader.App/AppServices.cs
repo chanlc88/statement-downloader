@@ -89,42 +89,70 @@ public sealed class AppServices : IDisposable
 public static class HistoryImport
 {
     /// <summary>
-    /// Records the account's files already on disk. Waits for any running check first (up to
+    /// Records the account's files already on disk, and corrects what SD already knows about them: a
+    /// recorded file that was moved or renamed gets its new path, and an imported one (whose date came
+    /// from the file, not the site) gets the date read now. Waits for any running check first (up to
     /// <paramref name="lockWait"/>, default 15 minutes): a check comparing against a half-imported
     /// history would download statements the import is about to record.
     /// </summary>
-    public static Task<(int Added, int Skipped)> RunAsync(AppServices s, AccountConfig account, CancellationToken ct = default, TimeSpan? lockWait = null) =>
+    public static Task<(int Added, int Skipped, int Updated)> RunAsync(AppServices s, AccountConfig account, CancellationToken ct = default, TimeSpan? lockWait = null) =>
         s.Ticks.UnderRunLockAsync(() => ImportAsync(s, account, ct), lockWait ?? TimeSpan.FromMinutes(15));
 
-    private static async Task<(int Added, int Skipped)> ImportAsync(AppServices s, AccountConfig account, CancellationToken ct)
+    private static async Task<(int Added, int Skipped, int Updated)> ImportAsync(AppServices s, AccountConfig account, CancellationToken ct)
     {
-        var existing = await s.Documents.GetAsync(account.Id, ct);
+        var existing = (await s.Documents.GetAsync(account.Id, ct)).ToList();
         var parser = s.Sites.GetValueOrDefault(account.Site) is IHasDocumentParser p ? p.Parser : null;
-        int added = 0, skipped = 0;
+        int added = 0, skipped = 0, updated = 0;
         foreach (var (path, fileDate) in HistoryImporter.Scan(s.Config.DocumentsRoot, account).OrderBy(x => x.Date))
         {
             var hash = await DocumentFiler.HashAsync(path, ct);
-            if (existing.Any(d => d.Sha256 == hash || string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase))) { skipped++; continue; }
+            var known = existing.FirstOrDefault(d => string.Equals(d.Path, path, StringComparison.OrdinalIgnoreCase))
+                ?? existing.FirstOrDefault(d => d.Sha256 == hash);
+            if (known is not null && !known.Imported && (string.Equals(known.Path, path, StringComparison.OrdinalIgnoreCase) || File.Exists(known.Path)))
+            {
+                skipped++;
+                continue;
+            }
 
             ParsedDocument? parsed = null;
             if (parser is not null)
                 try { parsed = parser.Parse(PdfText.Extract(path)); } catch (Exception) { /* not readable; use the file name date */ }
+            // The date printed on the document wins over the file name (they can differ).
+            var date = parsed?.DocumentDate ?? fileDate;
 
-            await s.Documents.AddAsync(new DocumentRecord
+            if (known is not null)
+            {
+                // A downloaded statement keeps the site's date; only a moved file's path changes.
+                var changed = false;
+                if (!string.Equals(known.Path, path, StringComparison.OrdinalIgnoreCase) && !File.Exists(known.Path)) { known.Path = path; changed = true; }
+                if (known.Imported && known.Sha256 == hash && known.DocumentDate != date)
+                {
+                    known.DocumentDate = date;
+                    known.Amount = parsed?.Amount ?? known.Amount;
+                    known.StatementNumber = parsed?.StatementNumber ?? known.StatementNumber;
+                    known.VendorAccountNumber = parsed?.AccountNumber ?? known.VendorAccountNumber;
+                    changed = true;
+                }
+                if (changed) { await s.Documents.UpdateAsync(known, ct); updated++; } else skipped++;
+                continue;
+            }
+
+            var record = new DocumentRecord
             {
                 AccountId = account.Id,
                 Kind = account.Kind,
-                // The date printed on the document wins over the file name (they can differ).
-                DocumentDate = parsed?.DocumentDate ?? fileDate,
+                DocumentDate = date,
                 StatementNumber = parsed?.StatementNumber,
                 Amount = parsed?.Amount,
                 VendorAccountNumber = parsed?.AccountNumber,
                 Path = path,
                 Sha256 = hash,
                 Imported = true,
-            }, ct);
+            };
+            await s.Documents.AddAsync(record, ct);
+            existing.Add(record);
             added++;
         }
-        return (added, skipped);
+        return (added, skipped, updated);
     }
 }

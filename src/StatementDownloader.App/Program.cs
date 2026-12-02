@@ -183,8 +183,8 @@ try
                 var accounts = target == "--all" ? services.Config.Accounts : [services.Account(target)];
                 foreach (var a in accounts)
                 {
-                    var (added, skipped) = await HistoryImport.RunAsync(services, a);
-                    Console.WriteLine($"{a.Id}: imported {added}, already known {skipped}");
+                    var (added, skipped, updated) = await HistoryImport.RunAsync(services, a);
+                    Console.WriteLine($"{a.Id}: imported {added}, corrected {updated}, already known {skipped}");
                 }
                 return 0;
             }

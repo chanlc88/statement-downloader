@@ -89,7 +89,7 @@ public static class SettingsService
         }
         finally { ConfigLock.Release(); }
 
-        var (imported, _) = await HistoryImport.RunAsync(s, added, ct);
+        var (imported, _, _) = await HistoryImport.RunAsync(s, added, ct);
         return new AddedAccount(added.Id, imported);
     }
 

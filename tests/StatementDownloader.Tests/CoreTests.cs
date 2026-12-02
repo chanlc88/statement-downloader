@@ -147,8 +147,34 @@ public class FileNameTemplateTests
     [InlineData("{kind}-{date:MMM yyyy}.pdf", "bill-Nov 2026.pdf", "2026-11-01")]
     [InlineData("{date:yyyy-MM-dd}.pdf", "notes.txt", null)]
     [InlineData("{date:MMMM}_Statement_{date:yyyy-MM-dd}.pdf", "October_Statement_2026-10-07.pdf", "2026-10-07")]
+    // The year and the month-and-day in separate parts.
+    [InlineData("{date:yyyy} - {date:MMMM d}.pdf", "2023 - April 13.pdf", "2023-04-13")]
+    [InlineData("{date:MMMM d} ({date:yyyy}).pdf", "March 3 (2021).pdf", "2021-03-03")]
+    [InlineData("{date:yyyy} - {date:MMMM d}.pdf", "2023 - Smarch 13.pdf", null)]
     public void Reads_dates_back(string template, string file, string? expected) =>
         Assert.Equal(expected is null ? null : DateOnly.Parse(expected), FileNameTemplate.TryParseDate(template, file));
+
+    [Fact]
+    public void Takes_the_year_from_the_folder_when_the_name_has_none() =>
+        Assert.Equal(new DateOnly(2021, 4, 13), FileNameTemplate.TryParseDate("{date:MMMM d}.pdf", "April 13.pdf", folderYear: 2021));
+
+    [Fact]
+    public void Scan_reads_the_year_folder()
+    {
+        var root = Directory.CreateTempSubdirectory("sd-scan-").FullName;
+        try
+        {
+            foreach (var (year, name) in new[] { ("2021", "April 13.pdf"), ("2024", "March 1.pdf") })
+            {
+                Directory.CreateDirectory(Path.Combine(root, "Cards", year));
+                File.WriteAllText(Path.Combine(root, "Cards", year, name), "x");
+            }
+            var account = new AccountConfig { Id = "card", Folder = "Cards/{year}", FileName = "{date:MMMM d}.pdf" };
+            Assert.Equal(new[] { new DateOnly(2021, 4, 13), new DateOnly(2024, 3, 1) },
+                HistoryImporter.Scan(root, account).Select(x => x.Date).Order());
+        }
+        finally { Directory.Delete(root, true); }
+    }
 }
 
 public class AuthTransitionsTests

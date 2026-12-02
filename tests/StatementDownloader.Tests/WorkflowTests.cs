@@ -124,7 +124,47 @@ public sealed class WorkflowTests : IDisposable
         using (new FileStream(s.Paths.File("run.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
             await Assert.ThrowsAsync<InvalidOperationException>(() => HistoryImport.RunAsync(s, s.Account("water"), lockWait: TimeSpan.Zero));
         // Once the check is done, the import runs.
-        Assert.Equal((0, 0), await HistoryImport.RunAsync(s, s.Account("water"), lockWait: TimeSpan.Zero));
+        Assert.Equal((0, 0, 0), await HistoryImport.RunAsync(s, s.Account("water"), lockWait: TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task History_import_corrects_a_moved_and_misdated_import()
+    {
+        var s = Services(Echo("recorded"));
+        var file = Path.Combine(_dir, "docs", "Bills", "2023-04-13-Water.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "not a real pdf");
+        var doc = new DocumentRecord
+        {
+            AccountId = "water", DocumentDate = new(2026, 4, 13), Imported = true,
+            Path = Path.Combine(_dir, "docs", "old name.pdf"), Sha256 = await DocumentFiler.HashAsync(file),
+        };
+        await s.Documents.AddAsync(doc);
+
+        Assert.Equal((0, 0, 1), await HistoryImport.RunAsync(s, s.Account("water")));
+        var after = await Reload(s, doc);
+        Assert.Equal((new DateOnly(2023, 4, 13), file), (after.DocumentDate, Path.GetFullPath(after.Path)));
+        // Nothing left to correct the second time.
+        Assert.Equal((0, 1, 0), await HistoryImport.RunAsync(s, s.Account("water")));
+    }
+
+    [Fact]
+    public async Task History_import_keeps_a_downloaded_statement_date_but_follows_its_move()
+    {
+        var s = Services(Echo("recorded"));
+        var file = Path.Combine(_dir, "docs", "Bills", "2026-05-01-Water.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        await File.WriteAllTextAsync(file, "not a real pdf");
+        var doc = new DocumentRecord
+        {
+            AccountId = "water", DocumentDate = new(2026, 4, 30),
+            Path = Path.Combine(_dir, "docs", "gone.pdf"), Sha256 = await DocumentFiler.HashAsync(file),
+        };
+        await s.Documents.AddAsync(doc);
+
+        Assert.Equal((0, 0, 1), await HistoryImport.RunAsync(s, s.Account("water")));
+        var after = await Reload(s, doc);
+        Assert.Equal((new DateOnly(2026, 4, 30), file), (after.DocumentDate, Path.GetFullPath(after.Path)));
     }
 
     // ---- a re-download of a statement already in the folder

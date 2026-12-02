@@ -107,29 +107,46 @@ public static partial class FileNameTemplate
                 .Replace("{account}", account.Id);
     }
 
-    /// <summary>Returns the document date encoded in <paramref name="fileName"/>, or null if it doesn't match the template.</summary>
-    public static DateOnly? TryParseDate(string template, string fileName)
+    /// <summary>
+    /// Returns the document date encoded in <paramref name="fileName"/>, or null if it doesn't match the template.
+    /// Each date part supplies what its format holds (e.g. "{date:yyyy} - {date:MMMM d}" takes the year from
+    /// the first part and the month and day from the second). A year or month the name doesn't hold comes from
+    /// the folder (<paramref name="folderYear"/>, <paramref name="folderMonth"/>) when given.
+    /// </summary>
+    public static DateOnly? TryParseDate(string template, string fileName, int? folderYear = null, int? folderMonth = null)
     {
-        // With several date parts (e.g. "{date:MMMM}_Statement_{date:yyyy-MM-dd}"), the date is
-        // read from the most complete one; each part matches its own format.
         var dates = DateToken().Matches(template);
         if (dates.Count == 0) return null;
-        var main = dates.MaxBy(d => "yMd".Count(d.Groups[1].Value.Contains))!;
-        var format = main.Groups[1].Value;
         var pattern = new StringBuilder("^");
         var pos = 0;
+        var part = 0;
         foreach (Match token in Regex.Matches(template, @"\{[^}]+\}"))
         {
             pattern.Append(Regex.Escape(template[pos..token.Index]));
             pattern.Append(!token.Value.StartsWith("{date:") ? ".*?"
-                : token.Index == main.Index ? "(?<date>" + FormatToRegex(format) + ")"
-                : "(?:" + FormatToRegex(token.Value[6..^1]) + ")");
+                : $"(?<p{part++}>" + FormatToRegex(token.Value[6..^1]) + ")");
             pos = token.Index + token.Length;
         }
         pattern.Append(Regex.Escape(template[pos..])).Append('$');
         var match = Regex.Match(fileName, pattern.ToString(), RegexOptions.IgnoreCase);
         if (!match.Success) return null;
-        return DateOnly.TryParseExact(match.Groups["date"].Value, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+
+        int? year = null, month = null, day = null;
+        for (var i = 0; i < dates.Count; i++)
+        {
+            var format = dates[i].Groups[1].Value;
+            // A one-letter custom format ("d", "M") would be read as a standard format.
+            var exact = format.Length == 1 ? "%" + format : format;
+            if (!DateTime.TryParseExact(match.Groups[$"p{i}"].Value, exact, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d))
+                return null;
+            if (format.Contains('y')) year ??= d.Year;
+            if (format.Contains('M')) month ??= d.Month;
+            if (format.Contains('d')) day ??= d.Day;
+        }
+        year ??= folderYear ?? DateTime.Today.Year;
+        month ??= folderMonth ?? 1;
+        try { return new DateOnly(year.Value, month.Value, day ?? 1); }
+        catch (ArgumentOutOfRangeException) { return null; }
     }
 
     private static string FormatToRegex(string format)
@@ -226,28 +243,32 @@ public static class HistoryImporter
 {
     public static IEnumerable<(string Path, DateOnly Date)> Scan(string documentsRoot, AccountConfig account)
     {
-        foreach (var dir in ExpandFolders(documentsRoot, account.Folder))
+        foreach (var (dir, year, month) in ExpandFolders(documentsRoot, account.Folder))
             foreach (var file in Directory.EnumerateFiles(dir))
-                if (FileNameTemplate.TryParseDate(account.FileName, System.IO.Path.GetFileName(file)) is { } date)
+                if (FileNameTemplate.TryParseDate(account.FileName, System.IO.Path.GetFileName(file), year, month) is { } date)
                     yield return (file, date);
     }
 
-    /// <summary>Expands {year}/{month} path segments by listing matching sub-folders.</summary>
-    private static IEnumerable<string> ExpandFolders(string root, string folder)
+    /// <summary>Expands {year}/{month} path segments by listing matching sub-folders, keeping the year and month they name.</summary>
+    private static IEnumerable<(string Dir, int? Year, int? Month)> ExpandFolders(string root, string folder)
     {
-        var current = new List<string> { root };
-        foreach (var segment in folder.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries))
+        var current = new List<(string Dir, int? Year, int? Month)> { (root, null, null) };
+        foreach (var segment in folder.Split('/', '\\',StringSplitOptions.RemoveEmptyEntries))
         {
-            var next = new List<string>();
-            foreach (var dir in current)
+            var next = new List<(string, int?, int?)>();
+            foreach (var (dir, year, month) in current)
             {
-                if (!segment.Contains('{')) { next.Add(System.IO.Path.Combine(dir, segment)); continue; }
+                if (!segment.Contains('{')) { next.Add((System.IO.Path.Combine(dir, segment), year, month)); continue; }
                 if (!Directory.Exists(dir)) continue;
-                var rx = new Regex("^" + Regex.Escape(segment).Replace(@"\{year}", @"\d{4}").Replace(@"\{month}", @"\d{2}") + "$");
-                next.AddRange(Directory.EnumerateDirectories(dir).Where(d => rx.IsMatch(System.IO.Path.GetFileName(d))));
+                var rx = new Regex("^" + Regex.Escape(segment).Replace(@"\{year}", @"(?<y>\d{4})").Replace(@"\{month}", @"(?<m>\d{2})") + "$");
+                foreach (var d in Directory.EnumerateDirectories(dir))
+                    if (rx.Match(System.IO.Path.GetFileName(d)) is { Success: true } m)
+                        next.Add((d,
+                            m.Groups["y"].Success ? int.Parse(m.Groups["y"].Value) : year,
+                            m.Groups["m"].Success ? int.Parse(m.Groups["m"].Value) : month));
             }
             current = next;
         }
-        return current.Where(Directory.Exists);
+        return current.Where(c => Directory.Exists(c.Dir));
     }
 }
