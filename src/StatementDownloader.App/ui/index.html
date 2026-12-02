@@ -292,6 +292,10 @@ const themeManager = (() => {
   .new { font-size: var(--fs-micro); font-weight: 700; color: var(--ok); margin-left: 4px; }
   .mode { font-size: var(--fs-micro); padding: 0 7px; border-radius: 999px; margin-left: 6px; background: var(--chip); color: var(--muted); }
   .mode.every-time { color: var(--warn); } .mode.remembered { color: var(--accent); }
+  /* Badges never wrap: a long one is cut with an ellipsis instead of breaking across lines. */
+  .badge, .pill, .chip, .tag, .mode, .new, .cchip, .status-label, .order .retailer {
+    display: inline-block; white-space: nowrap; overflow-wrap: normal; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  :is(.badge, .pill, .chip, .tag, .mode, .new, .cchip, .status-label, .order .retailer)[hidden] { display: none; }
   .linkbtn { background: none; border: 0; padding: 0 2px; color: var(--accent); cursor: pointer; font-size: var(--fs-small); }
   details.more { position: relative; }
   details.more summary { list-style: none; cursor: pointer; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--muted); line-height: 1.3; }
